@@ -42,17 +42,17 @@
   var VIEW_KEY = 'cio-pi-view-v1';
 
   /* Kolomnamen in de database <-> veldnamen in de app */
-  var KEYMAP = { startDate: 'start_date', endDate: 'end_date', order: 'sort_order', row: 'row_ref', createdAt: 'created_at', updatedAt: 'updated_at', updatedBy: 'updated_by', piStart: 'pi_start', iterationWeeks: 'iteration_weeks', piName: 'pi_name', contrib: 'contrib_ref', iterationCount: 'iteration_count', ipIteration: 'ip_iteration', bvPlanned: 'bv_planned', bvActual: 'bv_actual', outcome: 'outcome_ref', milestone: 'milestone_ref', dependsOn: 'depends_on', ogsmRef: 'ogsm_ref', ogsmExtra: 'ogsm_extra', cioRef: 'cio_ref', nextPiName: 'next_pi_name' };
+  var KEYMAP = { startDate: 'start_date', endDate: 'end_date', order: 'sort_order', row: 'row_ref', createdAt: 'created_at', updatedAt: 'updated_at', updatedBy: 'updated_by', piStart: 'pi_start', iterationWeeks: 'iteration_weeks', piName: 'pi_name', contrib: 'contrib_ref', iterationCount: 'iteration_count', ipIteration: 'ip_iteration', bvPlanned: 'bv_planned', bvActual: 'bv_actual', outcome: 'outcome_ref', milestone: 'milestone_ref', dependsOn: 'depends_on', ogsmRef: 'ogsm_ref', ogsmExtra: 'ogsm_extra', cioRef: 'cio_ref', nextPiName: 'next_pi_name', goal: 'goal_ref' };
   var REVMAP = {}; Object.keys(KEYMAP).forEach(function (k) { REVMAP[KEYMAP[k]] = k; });
   function toRow(o) { var r = {}; Object.keys(o).forEach(function (k) { r[KEYMAP[k] || k] = o[k]; }); return r; }
   function fromRow(r) { var o = {}; Object.keys(r).forEach(function (k) { if (k !== 'id') o[REVMAP[k] || k] = r[k]; }); return o; }
 
-  var S = { sb: null, session: null, ready: false, outcomes: {}, milestones: {}, tasks: {}, ogsm: {}, view: 'board', pf: {}, syncIdx: 0, settings: { piStart: '2026-12-09', iterationWeeks: 2, piName: '', iterationCount: 4, ipIteration: true }, open: {}, sel: null, readOnly: false, team: '' };
+  var S = { sb: null, session: null, ready: false, outcomes: {}, milestones: {}, ogsm: {}, view: 'board', settings: { piStart: '2026-12-09', iterationWeeks: 2, piName: '', iterationCount: 4, ipIteration: true }, open: {}, sel: null, readOnly: false, team: '' };
   var pending = {};
   var saving = 0;
 
-  try { var vw = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}') || {}; S.focus = vw.focus || null; S.expandAll = !!vw.expandAll; S.pf = vw.pf || {}; S.showDeps = vw.showDeps !== false; S.parkOpen = vw.parkOpen !== false; } catch (e) {}
-  function saveView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ focus: S.focus, expandAll: S.expandAll, pf: S.pf, showDeps: S.showDeps, parkOpen: S.parkOpen })); } catch (e) {} }
+  try { var vw = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}') || {}; S.focus = vw.focus || null; S.expandAll = !!vw.expandAll; S.showDeps = vw.showDeps !== false; S.parkOpen = vw.parkOpen !== false; } catch (e) {}
+  function saveView() { try { localStorage.setItem(VIEW_KEY, JSON.stringify({ focus: S.focus, expandAll: S.expandAll, showDeps: S.showDeps, parkOpen: S.parkOpen })); } catch (e) {} }
   function setFocus(id) { S.focus = id; saveView(); }
 
   function $(id) { return document.getElementById(id); }
@@ -104,7 +104,7 @@
   /* ---------- afgeleid ---------- */
   function krPct(k) { var s = num(k.start), t = num(k.target), c = num(k.current); if (t === s) return c >= t ? 100 : 0; return Math.max(0, Math.min(100, Math.round((c - s) / (t - s) * 100))); }
   function allOutcomes() { return Object.keys(S.outcomes).map(function (id) { return Object.assign({ id: id }, S.outcomes[id]); }).sort(function (a, b) { return num(a.order) - num(b.order) || String(a.id).localeCompare(b.id); }); }
-  function boardOutcomes() { return allOutcomes().filter(function (o) { return !o.parked; }); }
+  function boardOutcomes() { return allOutcomes().filter(isCurrent); } // alleen de huidige PI
   function sortedOutcomes() { return boardOutcomes().filter(function (o) { return !S.team || o.cioRef === S.team; }); }
   function parkedOutcomes() { return allOutcomes().filter(function (o) { return !!o.parked; }); }
   function nextPi() { return S.settings.nextPiName || '27.1'; }
@@ -178,12 +178,240 @@
         '<span class="tm-meta">' + outs.length + (outs.length === 1 ? ' outcome' : ' outcomes') + (outs.length ? ' · <span class="num">' + pct + '%</span>' : '') + '</span>' +
         '<span class="tm-dots">' + sts.map(function (st) { return '<span class="hdot f-' + st.health + '" title="' + esc(HEALTH[st.health]) + '"></span>'; }).join('') + '</span>' + wait + '</button>';
     }).join('');
-    el.innerHTML = '<div class="tm-hd"><h2>Teams</h2><p class="sub">Klik op een team om alleen zijn outcomes te zien. Planner en Weekly sync volgen mee.</p></div><div class="tm-grid">' + cards + '</div>';
+    el.innerHTML = '<div class="tm-hd"><h2>Teams</h2><p class="sub">Klik op een team om alleen zijn outcomes te zien. Het jaaroverzicht volgt mee.</p></div><div class="tm-grid">' + cards + '</div>';
   }
   document.addEventListener('click', function (e) {
     var c = e.target.closest && e.target.closest('#teams .teamcard'); if (!c) return;
     var id = c.dataset.team || ''; S.team = S.team === id ? '' : id; renderAll();
   });
+
+
+  /* ---------- PI's over het jaar ---------- */
+  // Een outcome hoort bij een PI via o.pi (naam, bijv. '27.1'). Leeg = de huidige PI (S.settings.piName). Geparkeerd = de volgende PI.
+  // De kalender rekent vanuit de huidige PI met gelijke PI-lengtes vooruit en terug. Namen 'JJ.N' tellen door; na de laatste PI van het jaar volgt JJ+1.1.
+  function curPiName() { return S.settings.piName || ''; }
+  function isCurrent(o) { return !o.parked && (!o.pi || o.pi === curPiName()); }
+  function dayAdd(d, n) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n); }
+  function isoDay(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function piAt(k) {
+    var T = timeInfo(), start = dayAdd(T.start, k * T.piDays), end = dayAdd(start, T.piDays - 1);
+    var m = /^(\d+)\.(\d+)$/.exec(curPiName()), name;
+    if (k === 0) name = curPiName() || 'Huidige PI';
+    else if (k === 1 && S.settings.nextPiName) name = S.settings.nextPiName;
+    else if (m) {
+      var per = Math.max(1, Math.round(364 / T.piDays)), yy = num(m[1]), n = num(m[2]) + k;
+      while (n > per) { n -= per; yy++; }
+      while (n < 1) { n += per; yy--; }
+      name = yy + '.' + n;
+    } else name = k > 0 ? 'PI +' + k : 'PI ' + k;
+    return { k: k, name: name, start: start, end: end };
+  }
+  function pisInYear(y) {
+    var a = new Date(y, 0, 1), b = new Date(y, 11, 31), out = [];
+    for (var k = -30; k <= 30; k++) { var p = piAt(k); if (p.end >= a && p.start <= b) out.push(p); }
+    return out;
+  }
+  function outcomePi(o) {
+    if (o.parked) return piAt(1);
+    if (!o.pi || o.pi === curPiName()) return piAt(0);
+    for (var k = -30; k <= 30; k++) { var p = piAt(k); if (p.name === o.pi) return p; }
+    return null;
+  }
+  function msDate(m, pi) { var len = (Math.min(4, Math.max(1, num(S.settings.iterationWeeks) || 2))) * 7; return dayAdd(pi.start, iterOf(m) * len + Math.floor(len / 2)); }
+  function fmtDay(d) { return d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' }); }
+
+  /* ---------- OGSM Measures (KPI's per doel, per maand) ---------- */
+  var MONTHS = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+  if (!S.year) S.year = new Date().getFullYear();
+  function measureList(goalId, year) {
+    return Object.keys(S.measures || {}).map(function (id) { return Object.assign({ id: id }, S.measures[id]); })
+      .filter(function (m) { return (!goalId || m.goal === goalId) && (!year || num(m.year || year) === year); })
+      .sort(function (a, b) { return num(a.order) - num(b.order) || String(a.id).localeCompare(b.id); });
+  }
+  function mKey(y, i) { return y + '-' + ('0' + (i + 1)).slice(-2); }
+  function mVal(m, y, i) { var v = (m.values || {})[mKey(y, i)]; return v === '' || v == null || !isFinite(Number(v)) ? null : Number(v); }
+  // Laatste gemeten maand, voortgang tegenover een rechte lijn van start (begin jaar) naar doel (eind jaar)
+  function measureStats(m) {
+    var y = num(m.year) || S.year, last = -1, val = null;
+    for (var i = 0; i < 12; i++) { var v = mVal(m, y, i); if (v != null) { last = i; val = v; } }
+    var s = num(m.start), t = num(m.target);
+    if (last < 0) return { last: -1, value: null, pct: 0, expected: 0, health: 'planned' };
+    var pct = t === s ? (val >= t ? 100 : 0) : Math.round((val - s) / (t - s) * 100);
+    var exp = Math.round((last + 1) / 12 * 100), h;
+    if (pct >= 100) h = 'done'; else if (pct >= exp - 10) h = 'ok'; else if (pct >= exp - 25) h = 'watch'; else h = 'behind';
+    return { last: last, value: val, pct: Math.max(0, Math.min(100, pct)), expected: exp, health: h };
+  }
+  function fmtNum(v, unit) { if (v == null) return '–'; var s = String(Math.round(v * 100) / 100).replace('.', ','); return s + (unit ? (unit === '%' ? '%' : ' ' + unit) : ''); }
+  // Kleine statusstippen per KPI, op het doel op het bord
+  function goalKpiDots(goalId) {
+    var ms = measureList(goalId, S.year); if (!ms.length || S.measuresMissing) return '';
+    return '<span class="kpidots" title="KPI\'s ' + S.year + '">' + ms.map(function (m) { var st = measureStats(m); return '<span class="hdot f-' + st.health + '" title="' + esc((m.title || 'KPI') + ': ' + fmtNum(st.value, m.unit) + ' / doel ' + fmtNum(num(m.target), m.unit) + ' · ' + HEALTH[st.health]) + '"></span>'; }).join('') + '</span>';
+  }
+  function goalKpiList(goalId) {
+    var ms = measureList(goalId, S.year); if (S.measuresMissing) return '';
+    if (!ms.length) return '<span class="ogsub"><i>KPI\'s</i>Nog geen KPI\'s; vul ze in op het tabblad OGSM Measures.</span>';
+    return '<span class="ogsub"><i>KPI\'s ' + S.year + '</i></span><ul class="kpilist">' + ms.map(function (m) {
+      var st = measureStats(m);
+      return '<li><span class="hdot f-' + st.health + '" aria-hidden="true"></span><span>' + esc(m.title || 'KPI') + '</span><b class="num">' + esc(fmtNum(st.value, m.unit)) + '<small> / ' + esc(fmtNum(num(m.target), m.unit)) + '</small></b></li>';
+    }).join('') + '</ul>';
+  }
+  function yearNav() {
+    return '<div class="yearnav" role="group" aria-label="Jaar kiezen"><button type="button" class="btn" data-ynav="-1" aria-label="Vorig jaar">‹</button><b class="num">' + S.year + '</b><button type="button" class="btn" data-ynav="1" aria-label="Volgend jaar">›</button></div>';
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-ynav]'); if (!b) return;
+    S.year += num(b.dataset.ynav); S.mSig = null; renderAll();
+  });
+
+  function renderMeasures() {
+    var el = $('measures'); if (!el) return;
+    if (!S.ready) { el.innerHTML = '<div class="empty">Laden…</div>'; return; }
+    if (S.measuresMissing) { el.innerHTML = '<div class="empty"><b>OGSM Measures is nog niet geactiveerd.</b> Voer in Supabase <code>supabase/migrations/001_measures_en_pi.sql</code> uit en herlaad de pagina.</div>'; return; }
+    var goals = goalList(), y = S.year, ro = S.readOnly ? ' disabled' : '';
+    var sig = y + '|' + goals.map(function (g) { return g.id + ':' + measureList(g.id, y).map(function (m) { return m.id; }).join(','); }).join('|') + '|' + (S.readOnly ? 1 : 0) + '|' + (S.mDel || '');
+    var nowY = new Date().getFullYear(), nowM = new Date().getMonth();
+    if (S.mSig === sig && el.querySelector('.mtable')) {
+      // Alleen waarden en berekende cellen bijwerken, zodat typen niet wordt onderbroken
+      el.querySelectorAll('[data-mid]').forEach(function (inp) {
+        if (inp === document.activeElement) return;
+        var m = S.measures[inp.dataset.mid]; if (!m) return;
+        var v = inp.dataset.month != null ? (m.values || {})[mKey(y, num(inp.dataset.month))] : m[inp.dataset.mf];
+        v = v == null ? '' : v; if (String(inp.value) !== String(v)) inp.value = v;
+      });
+      el.querySelectorAll('[data-mcalc]').forEach(function (c) { var m = S.measures[c.dataset.mcalc]; if (m) c.innerHTML = calcCells(Object.assign({ id: c.dataset.mcalc }, m)); });
+      return;
+    }
+    S.mSig = sig;
+    function calcCells(m) { var st = measureStats(m); return '<span class="mnow"><span class="num">' + esc(fmtNum(st.value, m.unit)) + '</span><span class="pill h-' + st.health + '" title="' + esc(st.value == null ? 'Nog geen meting' : st.pct + '% van start naar doel · verwacht ' + st.expected + '%') + '">' + HEALTH[st.health] + '</span></span>'; }
+    var obj = objective();
+    var h = '<div class="vhead"><div><h2>OGSM Measures ' + y + '</h2><p class="sub">Per CIO Office-doel de KPI\'s. Vul elke maand de gemeten waarde in; de status vergelijkt die met een rechte lijn van start (januari) naar doel (december).</p></div>' + yearNav() + '</div>' +
+      (obj ? '<p class="mobj"><span class="ogobj-l">Ambitie CIO Office</span> <b>' + esc(obj) + '</b></p>' : '');
+    if (!goals.length) h += '<div class="empty"><b>Nog geen CIO Office-doelen.</b> Vul ze in via PI-instellingen › OGSM. Daarna kun je hier per doel KPI\'s toevoegen.</div>';
+    h += goals.map(function (g) {
+      var ms = measureList(g.id, y);
+      return '<section class="mgoal ogc-' + ogColor(g) + '" aria-label="' + esc(g.title || 'Doel') + '"><header class="mghead"><span class="ogcode">' + esc(g.code || 'Doel') + '</span><div><h3>' + esc(g.title || '(zonder titel)') + '</h3>' + (g.strategy ? '<p class="meta">Strategie: ' + esc(g.strategy) + '</p>' : '') + '</div>' + ownerChip(g) + '</header>' +
+        (ms.length ? '<div class="mscroll"><table class="mtable"><thead><tr><th class="mt-name">KPI</th><th>Eigenaar</th><th>Eenheid</th><th>Start</th><th>Doel</th>' +
+          MONTHS.map(function (mn, i) { return '<th class="mt-m' + (y === nowY && i === nowM ? ' now' : '') + '">' + mn + '</th>'; }).join('') + '<th class="mt-now">Nu en status</th><th><span class="sr-only">Verwijderen</span></th></tr></thead><tbody>' +
+          ms.map(function (m) {
+            var id = esc(m.id);
+            function inp(f, type, cls, label) { return '<input type="' + type + '" class="' + cls + '" aria-label="' + esc(label) + '" data-mid="' + id + '" data-mf="' + f + '" value="' + esc(m[f] == null ? '' : m[f]) + '"' + ro + '>'; }
+            return '<tr><td class="mt-name">' + inp('title', 'text', 'mi-name', 'Naam KPI') + '</td><td>' + inp('owner', 'text', 'mi-own', 'Eigenaar') + '</td><td>' + inp('unit', 'text', 'mi-unit', 'Eenheid') + '</td><td>' + inp('start', 'number', 'mi-num', 'Startwaarde') + '</td><td>' + inp('target', 'number', 'mi-num', 'Doelwaarde') + '</td>' +
+              MONTHS.map(function (mn, i) { var v = (m.values || {})[mKey(y, i)]; return '<td class="mt-m' + (y === nowY && i === nowM ? ' now' : '') + '"><input type="number" class="mi-num" aria-label="' + esc((m.title || 'KPI') + ', ' + mn + ' ' + y) + '" data-mid="' + id + '" data-month="' + i + '" value="' + esc(v == null ? '' : v) + '"' + ro + '></td>'; }).join('') +
+              '<td class="mt-now" data-mcalc="' + id + '">' + calcCells(m) + '</td><td>' + (S.readOnly ? '' : (S.mDel === m.id ? '<button type="button" class="btn danger small" data-mact="del2" data-id="' + id + '">Zeker?</button>' : '<button type="button" class="x" data-mact="del" data-id="' + id + '" aria-label="KPI verwijderen">' + X_ICON + '</button>')) + '</td></tr>';
+          }).join('') + '</tbody></table></div>' : '<p class="note">Nog geen KPI\'s voor dit doel in ' + y + '.</p>') +
+        (S.readOnly ? '' : '<button type="button" class="btn ghost" data-mact="add" data-goal="' + esc(g.id) + '">+ KPI</button>') + '</section>';
+    }).join('');
+    el.innerHTML = h;
+  }
+  $('measures').addEventListener('input', function (e) {
+    var el = e.target; if (!el.dataset || !el.dataset.mid || S.readOnly) return;
+    var m = S.measures[el.dataset.mid]; if (!m) return;
+    if (el.dataset.month != null) {
+      var vals = Object.assign({}, m.values || {}), k = mKey(S.year, num(el.dataset.month));
+      if (el.value === '') delete vals[k]; else vals[k] = Number(el.value);
+      queue('measures', el.dataset.mid, { values: vals });
+    } else {
+      var p = {}, f = el.dataset.mf; p[f] = (f === 'start' || f === 'target') ? (el.value === '' ? null : Number(el.value)) : el.value;
+      queue('measures', el.dataset.mid, p);
+    }
+  });
+  $('measures').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-mact]'); if (!b || S.readOnly || !S.ready) return;
+    var a = b.dataset.mact;
+    if (a === 'add') {
+      var id = rid('me'), n = measureList(b.dataset.goal, S.year).length;
+      insert('measures', id, Object.assign({ goal: b.dataset.goal, title: '', unit: '', start: 0, target: null, owner: '', year: S.year, values: {}, order: n + 1, createdAt: new Date().toISOString() }, meta()));
+      S.mSig = null; renderAll();
+      var f = $('measures').querySelector('[data-mid="' + id + '"][data-mf="title"]'); if (f) f.focus();
+    } else if (a === 'del') { S.mDel = b.dataset.id; S.mSig = null; renderMeasures(); }
+    else if (a === 'del2') {
+      var did = b.dataset.id; delete pending['measures/' + did]; delete S.measures[did]; S.mDel = null;
+      track(S.sb.from('measures').delete().eq('id', did)); S.mSig = null; renderAll(); toast('KPI verwijderd.');
+    }
+  });
+
+  /* ---------- Jaaroverzicht ---------- */
+  function yPos(d, y) { var a = new Date(y, 0, 1), b = new Date(y + 1, 0, 1); return Math.max(0, Math.min(100, (d - a) / (b - a) * 100)); }
+  function renderYear() {
+    var el = $('year'); if (!el) return;
+    if (!S.ready) { el.innerHTML = '<div class="empty">Laden…</div>'; return; }
+    var y = S.year, pis = pisInYear(y), T = timeInfo(), now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var teams = goalList('cio').filter(function (t) { return !S.team || S.team === t.id; });
+    var outs = allOutcomes(), ms = msList();
+    function span(a, b) { var l = yPos(a, y), r = yPos(dayAdd(b, 1), y); return 'left:' + l.toFixed(2) + '%;width:' + Math.max(0.6, r - l).toFixed(2) + '%'; }
+    var h = '<div class="vhead"><div><h2>Jaaroverzicht ' + y + '</h2><p class="sub">Alle PI\'s, outcomes per team, mijlpalen en KPI\'s van het jaar. Klik op een outcome of mijlpaal om hem te openen.' + (S.team && S.ogsm[S.team] ? ' Gefilterd op ' + esc(S.ogsm[S.team].title) + '.' : '') + '</p></div>' + yearNav() + '</div>';
+    h += '<div class="ybox"' + (today.getFullYear() === y ? ' style="--p:' + (yPos(today, y) / 100).toFixed(4) + '"' : '') + '>';
+    // maanden
+    h += '<div class="yrow ymonths"><div class="ylab"></div><div class="ytrack">' + MONTHS.map(function (mn, i) { return '<span style="' + span(new Date(y, i, 1), new Date(y, i + 1, 0)) + '">' + mn + '</span>'; }).join('') + '</div></div>';
+    // PI's
+    h += '<div class="yrow ypis"><div class="ylab"><b>PI\'s</b></div><div class="ytrack">' + pis.map(function (p) {
+      var cls = p.k === 0 ? 'cur' : p.k < 0 ? 'past' : 'next';
+      return '<div class="ypi ' + cls + '" style="' + span(p.start, p.end) + '" title="' + esc('PI ' + p.name + ' · ' + fmtDay(p.start) + ' – ' + fmtDay(p.end)) + '"><b>PI ' + esc(p.name) + '</b><span>' + esc(fmtDay(p.start)) + ' – ' + esc(fmtDay(p.end)) + '</span></div>';
+    }).join('') + (pis.length ? '' : '<span class="yempty">Geen PI\'s in dit jaar</span>') + '</div></div>';
+    // Outcomes en mijlpalen per team
+    h += '<div class="ysec"><h3>Outcomes en mijlpalen per team</h3></div>';
+    function teamRow(label, filter, color) {
+      var mine = outs.map(function (o) { return { o: o, pi: outcomePi(o) }; }).filter(function (x) { return x.pi && filter(x.o) && x.pi.end >= new Date(y, 0, 1) && x.pi.start <= new Date(y, 11, 31); });
+      var lanes = {}, bars = mine.map(function (x) {
+        var key = x.pi.k; lanes[key] = (lanes[key] || 0) + 1; var lane = lanes[key] - 1;
+        var st = outcomeStats(x.o, T, ms), state = x.pi.k > 0 || x.o.parked ? 'planned' : x.pi.k < 0 ? (st.pct >= 100 ? 'done' : 'behind') : st.health;
+        var lbl = x.pi.k < 0 ? (st.pct >= 100 ? 'Behaald' : 'Niet volledig behaald') : x.pi.k > 0 || x.o.parked ? 'Gepland voor PI ' + x.pi.name : HEALTH[st.health];
+        return '<button type="button" class="ybar h-' + state + (x.pi.k > 0 || x.o.parked ? ' future' : '') + '" style="' + span(x.pi.start, x.pi.end) + ';top:' + (4 + lane * 28) + 'px" data-yact="o" data-id="' + esc(x.o.id) + '" title="' + esc((x.o.title || '') + ' · PI ' + x.pi.name + ' · ' + lbl + (x.pi.k <= 0 ? ' · ' + st.pct + '%' : '')) + '">' + esc(x.o.title || '(zonder titel)') + '</button>';
+      }).join('');
+      var nl = Math.max(1, Object.keys(lanes).reduce(function (a, k) { return Math.max(a, lanes[k]); }, 0));
+      var ids = {}; mine.forEach(function (x) { ids[x.o.id] = x.pi; });
+      var dias = ms.filter(function (m) { return ids[m.row]; }).map(function (m) {
+        var d = msDate(m, ids[m.row]); if (d.getFullYear() !== y) return '';
+        var t = TYPES[m.type] || TYPES.learn, s = msState(m, T), o = S.outcomes[m.row];
+        return '<button type="button" class="ydia s-' + s.cls + (m.committed === false ? ' uncommitted' : '') + '" style="left:' + yPos(d, y).toFixed(2) + '%;--mc:var(' + t.v + ')" data-yact="m" data-id="' + esc(m.id) + '" aria-label="' + esc(t.l + ' mijlpaal: ' + (m.title || '') + ', ' + s.label) + '" title="' + esc((m.title || '') + ' · ' + fmtDay(d) + ' · ' + s.label + (o ? ' · ' + o.title : '')) + '"></button>';
+      }).join('');
+      var hgt = 8 + nl * 28;
+      return '<div class="yrow yteam"><div class="ylab">' + label + '</div><div class="ytrack"><div class="ybars" style="height:' + hgt + 'px">' + bars + (mine.length ? '' : '<span class="yempty">Geen outcomes in ' + y + '</span>') + '</div><div class="ydias">' + dias + '</div></div></div>';
+    }
+    teams.forEach(function (t) {
+      h += teamRow('<span class="ogc-' + ogColor(t) + '"><span class="ogcode">' + esc(t.code || '') + '</span></span><b>' + esc(t.title || '') + '</b>', function (o) { return o.cioRef === t.id; });
+    });
+    if (!S.team && outs.some(function (o) { return !o.cioRef || !S.ogsm[o.cioRef]; })) h += teamRow('<b class="muted">Zonder team</b>', function (o) { return !o.cioRef || !S.ogsm[o.cioRef]; });
+    // KPI's
+    h += '<div class="ysec"><h3>KPI\'s (OGSM Measures)</h3></div>';
+    var goals = goalList(), anyK = false;
+    goals.forEach(function (g) {
+      var list = measureList(g.id, y); if (!list.length) return; anyK = true;
+      h += '<div class="yrow ygoal"><div class="ylab"><span class="ogc-' + ogColor(g) + '"><span class="ogcode">' + esc(g.code || 'Doel') + '</span></span><b>' + esc(g.title || '') + '</b></div><div class="ytrack"></div></div>';
+      list.forEach(function (m) {
+        var st = measureStats(m), vals = [], s = num(m.start), t = m.target == null || m.target === '' ? null : num(m.target);
+        for (var i = 0; i < 12; i++) vals.push(mVal(m, y, i));
+        var all = vals.filter(function (v) { return v != null; }).concat([s]).concat(t == null ? [] : [t]);
+        var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all); if (hi === lo) { hi += 1; lo -= 1; }
+        var H = 44, pad = 6; function yy(v) { return pad + (1 - (v - lo) / (hi - lo)) * (H - pad * 2); }
+        var pts = vals.map(function (v, i) { return v == null ? null : [(i + 0.5) / 12 * 1000, yy(v)]; }).filter(Boolean);
+        var svg = '<svg class="kspark" viewBox="0 0 1000 ' + H + '" preserveAspectRatio="none" aria-hidden="true">' +
+          (t == null ? '' : '<line class="ktarget" x1="0" y1="' + yy(s).toFixed(1) + '" x2="1000" y2="' + yy(t).toFixed(1) + '" vector-effect="non-scaling-stroke"></line>') +
+          (pts.length > 1 ? '<polyline class="kline" points="' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" vector-effect="non-scaling-stroke"></polyline>' : '') + '</svg>';
+        var dots = vals.map(function (v, i) { return v == null ? '' : '<span class="kdot" style="left:' + ((i + 0.5) / 12 * 100).toFixed(2) + '%;top:' + yy(v).toFixed(1) + 'px" title="' + esc(MONTHS[i] + ': ' + fmtNum(v, m.unit)) + '"></span>'; }).join('');
+        h += '<div class="yrow ykpi"><div class="ylab"><span class="kname">' + esc(m.title || 'KPI') + '</span><span class="meta"><span class="num">' + esc(fmtNum(st.value, m.unit)) + '</span> / doel ' + esc(fmtNum(t, m.unit)) + ' <span class="pill h-' + st.health + '">' + HEALTH[st.health] + '</span></span></div><div class="ytrack" style="height:' + H + 'px">' + svg + dots + '</div></div>';
+      });
+    });
+    if (!anyK) h += '<div class="yrow"><div class="ylab"></div><div class="ytrack"><span class="yempty">Nog geen KPI\'s voor ' + y + '. Voeg ze toe op het tabblad OGSM Measures.</span></div></div>';
+    h += (today.getFullYear() === y ? '<div class="ytoday" aria-hidden="true"></div>' : '') + '</div>';
+    h += '<div class="ylegend"><span><span class="ybar-l h-ok"></span>Huidige PI (kleur = status)</span><span><span class="ybar-l h-done"></span>Behaald</span><span><span class="ybar-l h-behind"></span>Niet volledig behaald</span><span><span class="ybar-l future"></span>Gepland (parkeerplaats)</span><span><span class="kline-l"></span>KPI per maand</span><span><span class="ktarget-l"></span>Lijn naar het doel</span>' + (today.getFullYear() === y ? '<span><span class="todayline"></span>Vandaag</span>' : '') + '</div>';
+    el.innerHTML = h;
+  }
+  $('year').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-yact]'); if (!b) return;
+    openDrawer({ kind: b.dataset.yact === 'm' ? 'm' : 'o', id: b.dataset.id });
+  });
+
+  // Volgende PI starten: huidige outcomes krijgen de naam van deze PI (blijven zichtbaar in het jaaroverzicht), geparkeerde worden de nieuwe PI-outcomes
+  function startNextPi() {
+    var old = curPiName(); if (!old) { toast('Geef de huidige PI eerst een naam, bijv. 27.1.'); return false; }
+    var T = timeInfo(), nxt = piAt(1).name, after = piAt(2).name;
+    boardOutcomes().forEach(function (o) { if (!o.pi) queue('outcomes', o.id, { pi: old }, 0); });
+    parkedOutcomes().forEach(function (o) { queue('outcomes', o.id, { parked: false, pi: nxt }, 0); });
+    writeSettings({ piName: nxt, piStart: isoDay(dayAdd(T.start, T.piDays)), nextPiName: after }, 0);
+    renderAll(); toast('PI ' + nxt + ' is gestart. PI ' + old + ' staat in het jaaroverzicht.');
+    return true;
+  }
 
   /* ---------- weergave ---------- */
   function renderAll() { renderHeader(); renderTeams(); renderViews(); setLive(); syncDrawer(); renderReview(); renderQuality(); renderAbsPanel(); }
@@ -193,7 +421,8 @@
     var name = S.settings.piName ? S.settings.piName + ' · ' : '';
     $('eyebrow').textContent = 'PI-planning · ' + name + T.fmt(T.start) + ' ' + T.start.getFullYear() + ' – ' + T.fmt(T.end) + ' ' + T.end.getFullYear();
     // Alleen mijlpalen van outcomes op het bord tellen (niet van de parkeerplaats of de oude LACE-ritme-rij)
-    var outs = sortedOutcomes(), ms = msList().filter(function (m) { var o = S.outcomes[m.row]; return o && !o.parked; });
+    var outs = sortedOutcomes(), onBoard = {}; outs.forEach(function (o) { onBoard[o.id] = 1; });
+    var ms = msList().filter(function (m) { return onBoard[m.row]; });
     var tot = outs.length ? Math.round(outs.reduce(function (a, o) { return a + outcomeStats(o, T, ms).pct; }, 0) / outs.length) : 0;
     $('tPct').textContent = tot + '%'; $('tFill').style.width = tot + '%'; $('tBar').setAttribute('aria-valuenow', tot);
     var done = ms.filter(function (m) { return m.status === 'done'; }).length;
@@ -232,12 +461,7 @@
     var unc = m.committed === false;
     return '<button type="button" class="callout s-' + s.cls + (unc ? ' uncommitted' : '') + (sel ? ' sel' : '') + '" style="--mc:var(' + t.v + ')" data-act="ms" data-id="' + esc(m.id) + '" aria-label="' + esc(t.l + ' mijlpaal' + (unc ? ' (uncommitted)' : '') + ': ' + title + ', ' + s.label) + '">' + (unc ? '<span class="cunc">Uncommitted</span>' : '') +
       '<span class="dia" aria-hidden="true"></span><span class="ctitle">' + esc(title) + '</span>' +
-      '<span class="cstat">' + s.icon + esc(s.label) + (m.decision ? ' · ' + DECISION[m.decision] : '') + '</span>' + (depIssues(m).length ? '<span class="cdep">Wacht op latere mijlpaal</span>' : '') + crossTeam(m) + (m.learning ? '<span class="clearn" title="' + esc(m.learning) + '">Leerpunt vastgelegd</span>' : '') + taskBadge(m) + '</button>';
-  }
-  function taskBadge(m) {
-    var tk = tasksFor(m.id); if (!tk.length) return '';
-    var d = tk.filter(function (t) { return t.status === 'done'; }).length;
-    return '<span class="ctasks' + (d === tk.length ? ' all' : '') + '">' + d + '/' + tk.length + ' taken</span>';
+      '<span class="cstat">' + s.icon + esc(s.label) + (m.decision ? ' · ' + DECISION[m.decision] : '') + '</span>' + (depIssues(m).length ? '<span class="cdep">Wacht op latere mijlpaal</span>' : '') + crossTeam(m) + (m.learning ? '<span class="clearn" title="' + esc(m.learning) + '">Leerpunt vastgelegd</span>' : '') + '</button>';
   }
   function addBtn(row, i, contrib) {
     if (S.readOnly) return '';
@@ -428,9 +652,9 @@
       var stats = g.outs.map(function (o) { return outcomeStats(o, T, ms).pct; });
       var avg = stats.length ? Math.round(stats.reduce(function (a2, b2) { return a2 + b2; }, 0) / stats.length) : 0;
       var left = g.goal
-        ? '<div class="ogcell ogc-' + ogColor(g.goal) + '" data-og="' + esc(g.goal.id) + '"><div class="oghead"><span class="ogcode">' + esc(g.goal.code || 'Doel') + '</span>' + ownerChip(g.goal) + '</div>' + ogTitle(g.goal.id, g.goal.title) + (ogOpen(g.goal.id) ? '<div class="ogmore">' +
+        ? '<div class="ogcell ogc-' + ogColor(g.goal) + '" data-og="' + esc(g.goal.id) + '"><div class="oghead"><span class="ogcode">' + esc(g.goal.code || 'Doel') + '</span>' + ownerChip(g.goal) + '</div>' + ogTitle(g.goal.id, g.goal.title) + goalKpiDots(g.goal.id) + (ogOpen(g.goal.id) ? '<div class="ogmore">' +
           (g.goal.strategy ? '<span class="ogsub"><i>Strategie</i>' + esc(g.goal.strategy) + '</span>' : '') +
-          (g.goal.measure ? '<span class="ogsub"><i>Meetwaarde</i>' + esc(g.goal.measure) + '</span>' : '') +
+          goalKpiList(g.goal.id) +
           '<span class="ogstat">' + g.outs.length + (g.outs.length === 1 ? ' outcome' : ' outcomes') + ' · ' + avg + '%</span>' +
           '<div class="ogbar" role="progressbar" aria-label="Voortgang doel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + avg + '"><span style="width:' + avg + '%"></span></div></div>' : '') + '</div>'
         : '<div class="ogcell ogc-none" data-og="_none"><b>Nog niet gekoppeld</b></div>';
@@ -567,10 +791,10 @@
       if (/decisions/.test(e.message || '')) { toast('Het Management Review-bord is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/owner/.test(e.message || '') && /outcomes/.test(e.message || '')) { toast('Eigenaar bij outcomes is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/owner/.test(e.message || '') && /ogsm/.test(e.message || '')) { toast('Eigenaar bij doelen is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
+      if (/measures|goal_ref/.test(e.message || '') || (/\bpi\b/.test(e.message || '') && /outcomes/.test(e.message || ''))) { toast('OGSM Measures en het jaaroverzicht zijn nog niet geactiveerd. Voer supabase/migrations/001_measures_en_pi.sql uit in Supabase.'); return; }
       if (/cio_ref|ogsm_kind_check/.test(e.message || '')) { toast('De CIO Office-kolom is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/ogsm/.test(e.message || '')) { toast('OGSM is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/depends_on/.test(e.message || '')) { toast('Afhankelijkheden zijn nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
-      if (/tasks|outcome_ref|milestone_ref/.test(e.message || '')) { toast('De planner is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/hypothesis|commitment|bv_planned|bv_actual|checkins|learning|decision/.test(e.message || '')) { toast('De database mist nog kolommen. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/iteration_count|ip_iteration|iter_check/.test(e.message || '')) { toast('De database mist nog een aanpassing. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/contrib_ref/.test(e.message || '')) { toast('De database mist nog een kolom. Voer supabase/schema.sql uit in Supabase.'); return; }
@@ -579,7 +803,7 @@
     }
   }
   function track(promise) { saving++; setLive(); return Promise.resolve(promise).then(check, function () { toast('Opslaan mislukt. Controleer je verbinding en probeer het opnieuw.'); }).then(function () { saving--; setLive(); }); }
-  function storeFor(col) { return col === 'outcomes' ? S.outcomes : col === 'tasks' ? S.tasks : col === 'ogsm' ? S.ogsm : col === 'decisions' ? (S.decisions || (S.decisions = {})) : col === 'absences' ? (S.absences || (S.absences = {})) : S.milestones; }
+  function storeFor(col) { return col === 'outcomes' ? S.outcomes : col === 'measures' ? (S.measures || (S.measures = {})) : col === 'ogsm' ? S.ogsm : col === 'decisions' ? (S.decisions || (S.decisions = {})) : col === 'absences' ? (S.absences || (S.absences = {})) : S.milestones; }
   function queue(col, id, patch, delay) {
     var k = col + '/' + id;
     var p = pending[k] || (pending[k] = { col: col, id: id, patch: {}, t: null });
@@ -600,12 +824,6 @@
   function flushAll() { Object.keys(pending).forEach(flush); }
   window.addEventListener('pagehide', flushAll);
 
-  function unlinkTasks(field, id) {
-    if (S.tasksMissing) return;
-    var patch = field === 'outcome' ? { outcome: '', milestone: '' } : { milestone: '' };
-    taskList().forEach(function (t) { if (t[field] === id) S.tasks[t.id] = Object.assign({}, S.tasks[t.id], patch); });
-    track(S.sb.from('tasks').update(toRow(patch)).eq(field === 'outcome' ? 'outcome_ref' : 'milestone_ref', id));
-  }
   function insert(col, id, body) {
     storeFor(col)[id] = body;
     return track(S.sb.from(col).insert(toRow(Object.assign({ id: id }, body))));
@@ -614,7 +832,7 @@
   function addOutcome() {
     var max = sortedOutcomes().reduce(function (a, o) { return Math.max(a, num(o.order)); }, 0);
     var id = rid('o');
-    insert('outcomes', id, Object.assign({ title: 'Nieuwe PI-outcome', order: max + 1, krs: [{ id: rid('k'), text: 'Nieuw key result', start: 0, target: 100, current: 0, unit: '%' }], contribs: [{ id: rid('c'), owner: '', text: '' }], createdAt: new Date().toISOString() }, meta()));
+    insert('outcomes', id, Object.assign({ title: 'Nieuwe PI-outcome', pi: curPiName(), cioRef: S.team || '', order: max + 1, krs: [{ id: rid('k'), text: 'Nieuw key result', start: 0, target: 100, current: 0, unit: '%' }], contribs: [{ id: rid('c'), owner: '', text: '' }], createdAt: new Date().toISOString() }, meta()));
     setFocus(id);
     openDrawer({ kind: 'o', id: id }); renderAll();
   }
@@ -663,7 +881,7 @@
   function unpark(id, ogsmRef, cioRef) {
     var o = S.outcomes[id]; if (!o) return;
     var max = sortedOutcomes().reduce(function (a, x) { return Math.max(a, num(x.order)); }, 0);
-    var p = { parked: false, order: max + 1 };
+    var p = { parked: false, pi: curPiName(), order: max + 1 };
     if (ogsmRef !== undefined) p.ogsmRef = ogsmRef;
     if (cioRef !== undefined) p.cioRef = cioRef;
     setFocus(id);
@@ -1099,13 +1317,13 @@
     var el = document.elementFromPoint(x, y);
     if (!el) return null;
     if (drag.kind === 'p') { var cg = el.closest('#board .ogroup:not(.head) .cgroup'); if (cg) return cg; return el.closest('.boardbox'); }
-    return drag.kind === 't' ? el.closest('[data-tdrop-status]') : el.closest('[data-drop-row]');
+    return el.closest('[data-drop-row]');
   }
   document.addEventListener('pointerdown', function (e) {
     if (e.target.closest && e.target.closest('#rvRoot')) { drag.id = null; return; } // het review-bord gebruikt eigen (native) slepen
     if (e.pointerType === 'touch' || e.button !== 0 || S.readOnly || !S.ready) return;
-    var b = e.target.closest('#board .callout, #board .mdot, #planner .tcard, #parking .pcard'); if (!b) return;
-    drag.kind = b.classList.contains('tcard') ? 't' : b.classList.contains('pcard') ? 'p' : 'm';
+    var b = e.target.closest('#board .callout, #board .mdot, #parking .pcard'); if (!b) return;
+    drag.kind = b.classList.contains('pcard') ? 'p' : 'm';
     drag.id = b.dataset.id; drag.src = b; drag.sx = e.clientX; drag.sy = e.clientY; drag.on = false;
   });
   window.addEventListener('pointermove', function (e) {
@@ -1125,7 +1343,7 @@
     drag.ghost.style.transform = 'translate(' + (e.clientX - drag.offX) + 'px,' + (e.clientY - drag.offY) + 'px)';
     var c = dropCellAt(e.clientX, e.clientY);
     if (c !== drag.over) { if (drag.over) drag.over.classList.remove('drop-over'); drag.over = c; if (c) c.classList.add('drop-over'); }
-    var box = drag.kind === 't' ? document.querySelector('#planner .pbox') : $('board').parentNode; if (!box) return;
+    var box = $('board').parentNode; if (!box) return;
     var br = box.getBoundingClientRect();
     if (e.clientX > br.right - 40) box.scrollLeft += 12; else if (e.clientX < br.left + 40) box.scrollLeft -= 12;
   });
@@ -1149,16 +1367,6 @@
       } else unpark(id);
       return;
     }
-    if (drag.kind === 't') {
-      var tk = S.tasks[id]; if (!tk) return;
-      var to = c.dataset.tdropOutcome, ts = c.dataset.tdropStatus;
-      if ((tk.outcome || '') === to && tk.status === ts) return;
-      var tp = { outcome: to, status: ts, order: Date.now() };
-      if ((tk.outcome || '') !== to) tp.milestone = '';
-      queue('tasks', id, tp, 0); syncDrawer();
-      toast('Taak naar ' + TSTATUS[ts] + (tp.milestone === '' && tk.milestone ? ' (mijlpaal losgekoppeld)' : '') + '.');
-      return;
-    }
     var m = S.milestones[id]; if (!m) return;
     var row = c.dataset.dropRow, iter = num(c.dataset.dropIter), contrib = c.dataset.dropContrib;
     if (contrib === '*') contrib = m.row === row ? (m.contrib || '') : '';
@@ -1178,11 +1386,6 @@
   function closeDrawer() { flushAll(); S.sel = null; $('drawerRoot').innerHTML = ''; renderViews(); if (lastFocus && document.contains(lastFocus)) lastFocus.focus(); }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && S.sel) closeDrawer(); });
 
-  function msOptions(outcomeId, cur) {
-    var list = msList().filter(function (m) { return outcomeId ? m.row === outcomeId : m.row === 'art'; });
-    var names = iterNames();
-    return opt('', 'Geen', cur) + list.map(function (m) { return opt(m.id, (m.title || '(zonder titel)') + ' · ' + (names[iterOf(m)] || ''), cur); }).join('');
-  }
   function depOptions(m) {
     var have = depsOf(m), names = iterNames(), blockers = blockedBy(m.id).map(function (x) { return x.id; });
     var list = msList().filter(function (x) { return x.id !== m.id && have.indexOf(x.id) < 0 && blockers.indexOf(x.id) < 0; });
@@ -1224,27 +1427,10 @@
         '<select aria-label="Kleur" data-g="' + id + '" data-gf="color"' + ro + '>' + Object.keys(OG_COLORS).map(function (k) { return opt(k, OG_COLORS[k], ogColor(g)); }).join('') + '</select>' +
         (S.readOnly ? '' : '<span data-delzone="' + id + '"><button type="button" class="x" aria-label="Doel verwijderen" data-d="delgoal" data-id="' + id + '">' + X_ICON + '</button></span>') + '</div>' +
         (isCio ? '' : '<input type="text" aria-label="Strategie" placeholder="Strategie (S)" data-g="' + id + '" data-gf="strategy" value="' + esc(g.strategy || '') + '"' + ro + '>') +
-        '<input type="text" aria-label="' + (isCio ? 'Toelichting' : 'Meetwaarde') + '" placeholder="' + (isCio ? 'Toelichting of meetwaarde (optioneel)' : 'Meetwaarde (M), bijv. KPI en doelwaarde') + '" data-g="' + id + '" data-gf="measure" value="' + esc(g.measure || '') + '"' + ro + '>' +
+        (isCio ? '<input type="text" aria-label="Toelichting" placeholder="Toelichting (optioneel)" data-g="' + id + '" data-gf="measure" value="' + esc(g.measure || '') + '"' + ro + '>' : '') +
         '<input type="text" aria-label="Eigenaar" placeholder="Eigenaar (wie trekt dit?)" data-g="' + id + '" data-gf="owner" value="' + esc(g.owner || '') + '"' + ro + '></div>';
     }).join('') || '<p class="note">Nog geen doelen.</p>';
     if (keep) { var n = el.querySelector('[data-g="' + keep[0] + '"][data-gf="' + keep[1] + '"]'); if (n) n.focus(); }
-  }
-  function renderMsTasks() {
-    var el = $('mTasks'); if (!el || !S.sel) return;
-    var tk = tasksFor(S.sel.id);
-    el.innerHTML = tk.map(function (t) { return '<li><button type="button" class="srow" data-d="opentask" data-id="' + esc(t.id) + '"><span class="tstat s-' + esc(t.status) + '">' + TSTATUS[t.status] + '</span><span class="st">' + esc(t.title || '') + '</span><span class="meta">' + esc(t.owner || '') + '</span></button></li>'; }).join('') ||
-      '<li class="note">' + (S.tasksMissing ? 'De planner is nog niet geactiveerd.' : 'Nog geen taken gekoppeld.') + '</li>';
-  }
-  function renderCkList(force) {
-    var t = S.tasks[S.sel.id], el = $('ckList'); if (!t || !el) return;
-    var ck = Array.isArray(t.checklist) ? t.checklist : [];
-    if (!force && el.dataset.sig === sig(ck)) {
-      el.querySelectorAll('[data-ck]').forEach(function (inp) { if (inp === document.activeElement) return; var it = ck.find(function (x) { return x.id === inp.dataset.ck; }); if (!it) return; if (inp.type === 'checkbox') inp.checked = !!it.done; else if (inp.value !== (it.text || '')) inp.value = it.text || ''; });
-      return;
-    }
-    var ro = S.readOnly ? ' disabled' : '';
-    el.dataset.sig = sig(ck);
-    el.innerHTML = ck.map(function (c) { var id = esc(c.id); return '<li><input type="checkbox" aria-label="Afgevinkt" data-ck="' + id + '" data-ckf="done"' + (c.done ? ' checked' : '') + ro + '><input type="text" aria-label="Checklistpunt" data-ck="' + id + '" data-ckf="text" value="' + esc(c.text || '') + '"' + ro + '>' + (S.readOnly ? '' : '<button type="button" class="x" aria-label="Punt verwijderen" data-d="delck" data-id="' + id + '">' + X_ICON + '</button>') + '</li>'; }).join('') || '<li class="note">Nog geen punten.</li>';
   }
   function contribOptions(rowId, cur) {
     if (rowId === 'art') return opt('', '— (LACE-ritme)', '');
@@ -1265,7 +1451,7 @@
         '<label class="check"><input type="checkbox" id="m-unc" data-f="uncommitted"' + (m.committed === false ? ' checked' : '') + ro + '> Uncommitted (nog niet toegezegd, met streepjes op het bord)</label>' +
         '<div class="two"><label class="field">Soort<select id="m-type" data-f="type"' + ro + '>' + Object.keys(TYPES).map(function (k) { return opt(k, TYPES[k].l, m.type); }).join('') + '</select></label>' +
         '<label class="field">Status<select id="m-status" data-f="status"' + ro + '>' + Object.keys(STATUS).map(function (k) { return opt(k, STATUS[k], m.status || 'planned'); }).join('') + '</select></label>' +
-        '<label class="field">Hoort bij<select id="m-row" data-f="row"' + ro + '>' + (m.row === 'art' ? opt('art', 'LACE-ritme (niet meer op het bord)', m.row) : '') + sortedOutcomes().map(function (o) { return opt(o.id, o.title || '(zonder titel)', m.row); }).join('') + '</select></label>' +
+        '<label class="field">Hoort bij<select id="m-row" data-f="row"' + ro + '>' + (m.row === 'art' ? opt('art', 'LACE-ritme (niet meer op het bord)', m.row) : '') + (S.outcomes[m.row] && !isCurrent(S.outcomes[m.row]) ? opt(m.row, (S.outcomes[m.row].title || '(zonder titel)') + ' (andere PI)', m.row) : '') + sortedOutcomes().map(function (o) { return opt(o.id, o.title || '(zonder titel)', m.row); }).join('') + '</select></label>' +
         '<label class="field">Iteratie<select id="m-iter" data-f="iter"' + ro + '>' + iterNames().map(function (n, i) { return opt(i, n, iterOf(m)); }).join('') + '</select></label></div>' +
         '<div class="sec"><h3>Leerpunt</h3><p class="note">Vooral bij leermijlpalen: wat hebben we geleerd, en wat doen we ermee?</p>' +
         '<label class="field">Wat hebben we geleerd?<textarea class="prose" id="m-learning" data-f="learning" rows="3" placeholder="bijv. teams gebruiken het dashboard alleen als het in hun sync zit"' + ro + '>' + esc(m.learning || '') + '</textarea></label>' +
@@ -1273,23 +1459,8 @@
         '<div class="sec"><h3>Afhankelijkheden</h3><ul id="mDeps" class="mtasks"></ul>' +
         (S.readOnly ? '' : '<label class="field">Hangt ook af van<select id="m-adddep">' + depOptions(m) + '</select></label>') +
         '<ul id="mBlocks" class="mtasks"></ul></div>' +
-        '<div class="sec"><h3>Taken</h3><ul id="mTasks" class="mtasks"></ul>' + (S.readOnly ? '' : '<button class="btn ghost" type="button" data-d="addtask" style="align-self:flex-start">+ Taak voor deze mijlpaal</button>') + '</div>' +
         '<p class="note" id="m-who">' + esc(whoLabel(m)) + '</p>';
       foot = S.readOnly ? '' : '<button class="btn" type="button" data-d="left">← Eerder</button><button class="btn" type="button" data-d="right">Later →</button><span style="flex:1"></span><span id="delZone"><button class="btn danger" type="button" data-d="askdel">Verwijderen</button></span>';
-    } else if (sel.kind === 't') {
-      var t = S.tasks[sel.id]; if (!t) { closeDrawer(); return; }
-      title = 'Taak';
-      body = '<label class="field">Taak<input id="t-title" class="big" data-f="title" type="text" value="' + esc(t.title) + '"' + ro + '></label>' +
-        '<div class="two"><label class="field">Status<select id="t-status" data-f="status"' + ro + '>' + Object.keys(TSTATUS).map(function (k) { return opt(k, TSTATUS[k], t.status || 'todo'); }).join('') + '</select></label>' +
-        '<label class="field">Wie<input id="t-owner" data-f="owner" type="text" list="ownerListD" value="' + esc(t.owner || '') + '" placeholder="Naam"' + ro + '></label>' +
-        '<label class="field">Outcome<select id="t-outcome" data-f="outcome"' + ro + '>' + opt('', 'Run & overig', t.outcome || '') + sortedOutcomes().map(function (o) { return opt(o.id, o.title || '(zonder titel)', t.outcome || ''); }).join('') + '</select></label>' +
-        '<label class="field">Mijlpaal<select id="t-milestone" data-f="milestone"' + ro + '>' + msOptions(t.outcome || '', t.milestone || '') + '</select></label>' +
-        '<label class="field">Iteratie<select id="t-iter" data-f="iter"' + ro + '>' + opt('', 'Geen', t.iter == null ? '' : t.iter) + iterNames().map(function (n, i) { return opt(i, n, t.iter == null ? '' : t.iter); }).join('') + '</select></label></div>' +
-        '<div class="sec"><h3>Checklist</h3><ul id="ckList" class="cklist"></ul>' + (S.readOnly ? '' : '<button class="btn ghost" type="button" data-d="addck" style="align-self:flex-start">+ Punt</button>') + '</div>' +
-        '<label class="field">Notities<textarea class="prose" id="t-notes" data-f="notes" rows="4"' + ro + '>' + esc(t.notes || '') + '</textarea></label>' +
-        '<datalist id="ownerListD">' + knownOwners().map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join('') + '</datalist>' +
-        '<p class="note" id="t-who">' + esc(whoLabel(t)) + '</p>';
-      foot = S.readOnly ? '' : '<span style="flex:1"></span><span id="delZone"><button class="btn danger" type="button" data-d="askdel">Verwijderen</button></span>';
     } else if (sel.kind === 'o') {
       var o = S.outcomes[sel.id]; if (!o) { closeDrawer(); return; }
       title = 'PI-outcome';
@@ -1335,21 +1506,20 @@
         '<p class="note">Na de laatste iteratie volgt altijd een kolom voor de volgende PI. Deze instellingen gelden voor iedereen.</p>' +
         '<label class="field">Naam volgende PI (parkeerplaats)<input id="s-next" data-s="nextPiName" type="text" placeholder="27.1" value="' + esc(s.nextPiName || '27.1') + '"' + ro + '></label>' +
         (S.ogsmMissing ? '<div class="sec"><h3>OGSM</h3><p class="note">OGSM is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.</p></div>' :
-        '<div class="sec" id="ogSection"><h3>OGSM</h3><p class="note">Vul de ambitie en de doelen uit jullie OGSM in. Outcomes koppel je daarna aan een doel; het bord groepeert ze per doel.</p>' +
+        '<div class="sec" id="ogSection"><h3>OGSM</h3><p class="note">Vul de ambitie, de doelen en de teams in. Outcomes koppel je daarna aan een doel en een team. De KPI\'s per doel (measures) houd je bij op het tabblad OGSM Measures.</p>' +
         '<label class="field">Ambitie (Objective)<input id="og-obj" data-ogobj="1" type="text" value="' + esc(objective()) + '" placeholder="De ambitie uit jullie OGSM"' + ro + '></label>' +
         '<div id="ogList" class="sec"></div>' + (S.readOnly ? '' : '<button class="btn ghost" type="button" data-d="addgoal" style="align-self:flex-start">+ Doel</button>') +
         '<h3 style="margin-top:12px">Teams</h3><p class="note">De teams van het CIO Office. Ze vormen de tweede kolom op het bord, tussen het doel en de outcome.</p>' +
         '<div id="cioList" class="sec"></div>' + (S.readOnly ? '' : '<button class="btn ghost" type="button" data-d="addgoal" data-kind="cio" style="align-self:flex-start">+ Team</button>') + '</div>') +
-        (S.readOnly ? '' : '<div class="sec"><h3>Gegevens overnemen</h3><p class="note">Plak hier de tekst uit “Delen / importeren” van het eerdere canvas-bord. Outcomes en mijlpalen worden toegevoegd aan dit bord.</p>' +
-        '<label class="field">Bordgegevens<textarea id="s-import" rows="6"></textarea></label><div class="actions"><button class="btn" type="button" data-d="import">Toevoegen aan bord</button><span class="msg" id="importMsg" role="status"></span></div></div>');
+        (S.readOnly ? '' : '<div class="sec"><h3>Volgende PI starten</h3><p class="note">Aan het eind van de PI: de outcomes van deze PI gaan naar het jaaroverzicht (met de naam van deze PI), de items op de parkeerplaats worden de nieuwe PI-outcomes en de startdatum schuift één PI op.</p>' +
+        '<div class="actions"><span id="nextPiZone"><button class="btn" type="button" data-d="asknextpi">Volgende PI starten</button></span></div></div>');
     }
     r.innerHTML = '<div class="scrim" data-d="close"></div><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle">' +
       '<div class="dhead"><h2 id="dTitle">' + title + '</h2><button class="btn" type="button" data-d="close">Klaar</button></div>' +
       '<div class="dbody">' + body + '</div>' + (foot ? '<div class="dfoot">' + foot + '</div>' : '') + '</aside>';
     if (sel.kind === 'o') { renderKrList(true); renderCList(true); renderCiList(true); }
-    if (sel.kind === 't') renderCkList(true);
     if (sel.kind === 's') renderOgList(true);
-    if (sel.kind === 'm') { renderMsTasks(); renderMsDeps(); }
+    if (sel.kind === 'm') renderMsDeps();
     var first = r.querySelector('input,select'); if (first) first.focus();
   }
 
@@ -1428,12 +1598,7 @@
       var uc = $('m-unc'); if (uc && uc !== document.activeElement) uc.checked = m.committed === false;
       r.querySelectorAll('[data-f]').forEach(function (el) { if (el.type === 'checkbox') return; if (el !== document.activeElement) { var v = el.dataset.f === 'iter' ? String(num(m.iter)) : (m[el.dataset.f] == null ? '' : m[el.dataset.f]); if (String(el.value) !== String(v)) el.value = v; } });
       var w = $('m-who'); if (w) w.textContent = whoLabel(m);
-      renderMsTasks(); renderMsDeps();
-    } else if (sel.kind === 't') {
-      var t = S.tasks[sel.id]; if (!t) { closeDrawer(); toast('Deze taak is verwijderd.'); return; }
-      r.querySelectorAll('[data-f]').forEach(function (el) { if (el === document.activeElement) return; var v = t[el.dataset.f]; v = v == null ? '' : v; if (String(el.value) !== String(v)) el.value = v; });
-      renderCkList(false);
-      var w3 = $('t-who'); if (w3) w3.textContent = whoLabel(t);
+      renderMsDeps();
     } else if (sel.kind === 'o') {
       var o = S.outcomes[sel.id]; if (!o) { closeDrawer(); toast('Deze outcome is verwijderd.'); return; }
       r.querySelectorAll('.dbody > .field [data-f], .dbody > .three [data-f]').forEach(function (el) {
@@ -1480,22 +1645,6 @@
       if (el.dataset.s === 'piStart' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
       var p = {}; p[el.dataset.s] = v; writeSettings(p, el.tagName === 'SELECT' ? 0 : 450); return;
     }
-    if (sel.kind === 't') {
-      var tk = S.tasks[sel.id]; if (!tk) return;
-      if (el.dataset.ck) {
-        if (el.type === 'checkbox') return;
-        var ck = clone(tk.checklist || []); ck.forEach(function (c) { if (c.id === el.dataset.ck) c.text = el.value; });
-        queue('tasks', sel.id, { checklist: ck }); return;
-      }
-      if (el.dataset.f) {
-        var pt = {}, ft = el.dataset.f;
-        pt[ft] = ft === 'iter' ? (el.value === '' ? null : num(el.value)) : el.value;
-        if (ft === 'outcome') { pt.milestone = ''; var msel = $('t-milestone'); if (msel) msel.innerHTML = msOptions(el.value, ''); }
-        if (ft === 'milestone' && el.value) { var mm0 = S.milestones[el.value]; if (mm0 && (tk.iter == null || tk.iter === '')) { pt.iter = iterOf(mm0); var isel = $('t-iter'); if (isel) isel.value = String(pt.iter); } }
-        queue('tasks', sel.id, pt, el.tagName === 'SELECT' ? 0 : 450);
-      }
-      return;
-    }
     if (sel.kind === 'm' && el.id === 'm-adddep') {
       if (!el.value) return;
       var mx = S.milestones[sel.id]; if (!mx) return;
@@ -1539,10 +1688,6 @@
       if (el.checked) ex.push(el.dataset.ogx);
       queue('outcomes', sel.id, { ogsmExtra: ex }, 0); return;
     }
-    if (!sel || sel.kind !== 't' || el.type !== 'checkbox' || !el.dataset.ck || S.readOnly) return;
-    var tk = S.tasks[sel.id]; if (!tk) return;
-    var ck = clone(tk.checklist || []); ck.forEach(function (c) { if (c.id === el.dataset.ck) c.done = el.checked; });
-    queue('tasks', sel.id, { checklist: ck }, 0);
   });
 
   $('drawerRoot').addEventListener('click', function (e) {
@@ -1550,24 +1695,13 @@
     var d = b.dataset.d, sel = S.sel;
     if (d === 'close') return closeDrawer();
     if (!S.ready || S.readOnly || !sel) return;
-    if (d === 'opentask') { openDrawer({ kind: 't', id: b.dataset.id }); return; }
-    if (sel.kind === 't') {
-      var tk = S.tasks[sel.id]; if (!tk) return;
-      if (d === 'addck') { var ck = clone(tk.checklist || []); ck.push({ id: rid('k'), text: '', done: false }); queue('tasks', sel.id, { checklist: ck }, 0); renderCkList(true); var ci2 = $('ckList').querySelectorAll('input[data-ckf="text"]'); if (ci2.length) ci2[ci2.length - 1].focus(); }
-      else if (d === 'delck') { queue('tasks', sel.id, { checklist: (tk.checklist || []).filter(function (c) { return c.id !== b.dataset.id; }) }, 0); renderCkList(true); }
-      else if (d === 'askdel') $('delZone').innerHTML = '<span class="confirm">Taak verwijderen? <button class="btn danger" type="button" data-d="del">Ja, verwijderen</button><button class="btn" type="button" data-d="nodel">Nee</button></span>';
-      else if (d === 'nodel') $('delZone').innerHTML = '<button class="btn danger" type="button" data-d="askdel">Verwijderen</button>';
-      else if (d === 'del') { delete pending['tasks/' + sel.id]; delete S.tasks[sel.id]; track(S.sb.from('tasks').delete().eq('id', sel.id)); S.sel = null; $('drawerRoot').innerHTML = ''; renderAll(); toast('Taak verwijderd.'); }
-      return;
-    }
     if (sel.kind === 'm') {
       var m = S.milestones[sel.id]; if (!m) return;
       if (d === 'deldep') { queue('milestones', sel.id, { dependsOn: depsOf(Object.assign({ id: sel.id }, m)).filter(function (x) { return x !== b.dataset.id; }) }, 0); renderMsDeps(); return; }
-      if (d === 'addtask') { addTask({ outcome: m.row === 'art' ? '' : m.row, milestone: m.id, iter: iterOf(m) }); return; }
       if (d === 'left' || d === 'right') { queue('milestones', sel.id, { iter: Math.max(0, Math.min(lastCol(), iterOf(m) + (d === 'left' ? -1 : 1))) }, 0); syncDrawer(); }
       else if (d === 'askdel') $('delZone').innerHTML = '<span class="confirm">Mijlpaal verwijderen? <button class="btn danger" type="button" data-d="del">Ja, verwijderen</button><button class="btn" type="button" data-d="nodel">Nee</button></span>';
       else if (d === 'nodel') $('delZone').innerHTML = '<button class="btn danger" type="button" data-d="askdel">Verwijderen</button>';
-      else if (d === 'del') { var gone = sel.id; blockedBy(gone).forEach(function (x) { queue('milestones', x.id, { dependsOn: depsOf(x).filter(function (y) { return y !== gone; }) }, 0); }); unlinkTasks('milestone', sel.id); delete pending['milestones/' + sel.id]; delete S.milestones[sel.id]; track(S.sb.from('milestones').delete().eq('id', sel.id)); S.sel = null; $('drawerRoot').innerHTML = ''; renderAll(); toast('Mijlpaal verwijderd.'); }
+      else if (d === 'del') { var gone = sel.id; blockedBy(gone).forEach(function (x) { queue('milestones', x.id, { dependsOn: depsOf(x).filter(function (y) { return y !== gone; }) }, 0); }); delete pending['milestones/' + sel.id]; delete S.milestones[sel.id]; track(S.sb.from('milestones').delete().eq('id', sel.id)); S.sel = null; $('drawerRoot').innerHTML = ''; renderAll(); toast('Mijlpaal verwijderd.'); }
       return;
     }
     if (sel.kind === 'o') {
@@ -1600,7 +1734,6 @@
       else if (d === 'del') {
         var oid = sel.id; delete pending['outcomes/' + oid]; delete S.outcomes[oid];
         msList().filter(function (x) { return x.row === oid; }).forEach(function (x) { delete S.milestones[x.id]; delete pending['milestones/' + x.id]; });
-        unlinkTasks('outcome', oid);
         track(S.sb.from('milestones').delete().eq('row_ref', oid));
         track(S.sb.from('outcomes').delete().eq('id', oid));
         S.sel = null; $('drawerRoot').innerHTML = ''; renderAll(); toast('Outcome verwijderd.');
@@ -1630,43 +1763,19 @@
       renderOgList(true); renderAll(); toast('Doel verwijderd.');
       return;
     }
-    if (sel.kind === 's' && d === 'import') doImport();
+    if (sel.kind === 's' && d === 'asknextpi') { $('nextPiZone').innerHTML = '<span class="confirm">PI ' + esc(piAt(1).name) + ' starten? <button class="btn danger" type="button" data-d="nextpi">Ja, starten</button><button class="btn" type="button" data-d="nonextpi">Nee</button></span>'; return; }
+    if (sel.kind === 's' && d === 'nonextpi') { $('nextPiZone').innerHTML = '<button class="btn" type="button" data-d="asknextpi">Volgende PI starten</button>'; return; }
+    if (sel.kind === 's' && d === 'nextpi') { if (startNextPi()) closeDrawer(); return; }
   });
 
-  function doImport() {
-    var msg = $('importMsg'), txt = $('s-import').value.trim();
-    var data; try { data = JSON.parse(txt); } catch (e) { msg.textContent = 'Dit is geen geldige bordtekst. Plak de volledige tekst uit “Delen / importeren”.'; return; }
-    if (!data || !Array.isArray(data.outcomes) || !Array.isArray(data.milestones)) { msg.textContent = 'Deze tekst bevat geen outcomes en mijlpalen.'; return; }
-    var map = {}, base = sortedOutcomes().reduce(function (a, o) { return Math.max(a, num(o.order)); }, 0), now = new Date().toISOString();
-    var outRows = [], msRows = [];
-    data.outcomes.forEach(function (o, n) {
-      var id = rid('o'); map[o.id] = id;
-      var body = Object.assign({ title: String(o.title || ''), order: base + n + 1,
-        krs: (Array.isArray(o.krs) ? o.krs : []).map(function (k) { return { id: rid('k'), text: String(k.text || ''), start: num(k.start), target: num(k.target), current: num(k.current), unit: String(k.unit || '') }; }),
-        contribs: (Array.isArray(o.contribs) ? o.contribs : []).map(function (c) { return { id: rid('c'), owner: String(c.owner || ''), text: String(c.text || '') }; }), createdAt: now }, meta());
-      S.outcomes[id] = body; outRows.push(toRow(Object.assign({ id: id }, body)));
-    });
-    data.milestones.forEach(function (m) {
-      var row = m.row === 'art' ? 'art' : map[m.row]; if (!row) return;
-      var id = rid('m'), body = Object.assign({ row: row, iter: Math.max(0, Math.min(lastCol(), num(m.iter))), title: String(m.title || ''), type: TYPES[m.type] ? m.type : 'learn', status: STATUS[m.status] ? m.status : 'planned', createdAt: now }, meta());
-      S.milestones[id] = body; msRows.push(toRow(Object.assign({ id: id }, body)));
-    });
-    if (outRows.length) track(S.sb.from('outcomes').insert(outRows));
-    if (msRows.length) track(S.sb.from('milestones').insert(msRows));
-    $('s-import').value = '';
-    msg.textContent = outRows.length + ' outcomes en ' + msRows.length + ' mijlpalen toegevoegd.';
-    renderAll();
-  }
-
   /* ---------- weergaven (tabs) ---------- */
-  var VIEWS = { board: 'viewBoard', planner: 'viewPlanner', sync: 'viewSync' };
+  var VIEWS = { board: 'viewBoard', year: 'viewYear', measures: 'viewMeasures' };
   function setView(v, fromHash) {
     if (!VIEWS[v]) v = 'board';
     S.view = v;
     Object.keys(VIEWS).forEach(function (k) { $(VIEWS[k]).hidden = k !== v; });
     document.querySelectorAll('.tab').forEach(function (t) { if (t.dataset.view === v) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current'); });
     if (!fromHash) { try { history.replaceState(null, '', v === 'board' ? location.pathname + location.search : '#' + v); } catch (e) {} }
-    if (v !== 'sync') stopTimer();
     renderViews();
   }
   document.querySelector('.tabs').addEventListener('click', function (e) { var t = e.target.closest('.tab'); if (t) setView(t.dataset.view); });
@@ -1674,208 +1783,9 @@
 
   function renderViews() {
     renderBoard();
-    if (S.view === 'planner') renderPlanner();
-    if (S.view === 'sync') renderSync();
+    if (S.view === 'year') renderYear();
+    if (S.view === 'measures') renderMeasures();
   }
-
-  /* ---------- taken ---------- */
-  var TSTATUS = { todo: 'Te doen', doing: 'Bezig', waiting: 'Wacht op', done: 'Klaar' };
-  var WIP_LIMIT = 3;
-  function taskList() { return Object.keys(S.tasks).map(function (id) { return Object.assign({ id: id }, S.tasks[id]); }).sort(function (a, b) { return num(a.order) - num(b.order) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')); }); }
-  function tasksFor(mid) { return taskList().filter(function (t) { return t.milestone === mid; }); }
-  function taskLate(t, T) { return t.status !== 'done' && t.iter != null && t.iter !== '' && T.nowIdx >= 0 && num(t.iter) < T.nowIdx; }
-  function ownerKey(s) { return String(s || '').trim().toLowerCase(); }
-  function knownOwners() {
-    var set = {};
-    sortedOutcomes().forEach(function (o) { (o.contribs || []).forEach(function (c) { if (c.owner) set[c.owner] = 1; }); });
-    taskList().forEach(function (t) { if (t.owner) set[t.owner] = 1; });
-    var me = myName(); if (me) set[me] = 1;
-    return Object.keys(set).sort();
-  }
-  function addTask(d) {
-    if (S.tasksMissing) { toast('De planner is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
-    var id = rid('t');
-    insert('tasks', id, Object.assign({ title: 'Nieuwe taak', outcome: '', milestone: '', owner: myName() || '', status: 'todo', iter: null, checklist: [], notes: '', order: Date.now(), createdAt: new Date().toISOString() }, d || {}, meta()));
-    openDrawer({ kind: 't', id: id });
-  }
-  function tcard(t, T) {
-    var ck = Array.isArray(t.checklist) ? t.checklist : [], ckDone = ck.filter(function (c) { return c.done; }).length;
-    var m = t.milestone ? S.milestones[t.milestone] : null;
-    var late = taskLate(t, T), sel = S.sel && S.sel.kind === 't' && S.sel.id === t.id;
-    var names = iterNames();
-    return '<button type="button" class="tcard' + (late ? ' late' : '') + (t.status === 'done' ? ' done' : '') + (sel ? ' sel' : '') + '" data-pact="task" data-id="' + esc(t.id) + '">' +
-      '<span class="tt">' + esc(t.title || '(zonder titel)') + '</span>' +
-      (m ? '<span class="tms">' + diamond(m.type, 10) + esc(m.title || '') + '</span>' : '') +
-      '<span class="tmeta">' + (t.owner ? '<span class="who-chip">' + esc(t.owner) + '</span>' : '<span class="who-chip empty">Niemand</span>') +
-      (t.iter != null && t.iter !== '' ? '<span>' + esc(names[num(t.iter)] || '') + '</span>' : '') +
-      (ck.length ? '<span class="num">☑ ' + ckDone + '/' + ck.length + '</span>' : '') +
-      (t.notes ? '<span>notitie</span>' : '') +
-      (late ? '<span class="late-l">Te laat</span>' : '') + '</span></button>';
-  }
-
-  function plannerFilter(t, T) {
-    var f = S.pf || {};
-    if (f.mine) { var me = ownerKey(myName()); if (!me || ownerKey(t.owner) !== me) return false; }
-    if (f.iter && !(t.iter != null && t.iter !== '' && num(t.iter) === T.nowIdx)) return false;
-    if (f.blocked && !(t.status === 'waiting' || taskLate(t, T))) return false;
-    if (f.outcome && (t.outcome || '') !== (f.outcome === '_run' ? '' : f.outcome)) return false;
-    return true;
-  }
-
-  function renderPlanner() {
-    var el = $('planner'); if (!el) return;
-    if (!S.ready) { el.innerHTML = '<div class="empty">Planner laden…</div>'; return; }
-    if (S.tasksMissing) {
-      el.innerHTML = '<div class="empty"><b>De planner is nog niet geactiveerd.</b> Voer in Supabase het script <code>supabase/schema.sql</code> uit en herlaad de pagina.</div>';
-      return;
-    }
-    var T = timeInfo(), f = S.pf || {}, outs = sortedOutcomes(), all = taskList();
-    var rows = outs.map(function (o) { return { id: o.id, title: o.title || '(zonder titel)' }; }).concat([{ id: '', title: 'Run & overig', run: true }]);
-    if (f.outcome) rows = rows.filter(function (r) { return f.outcome === '_run' ? r.run : r.id === f.outcome; });
-    var shown = all.filter(function (t) { return plannerFilter(t, T); });
-    var wip = {}; all.forEach(function (t) { if (t.status === 'doing' && t.owner) { var k = t.owner; wip[k] = (wip[k] || 0) + 1; } });
-    var over = Object.keys(wip).filter(function (k) { return wip[k] > WIP_LIMIT; });
-    var counts = {}; Object.keys(TSTATUS).forEach(function (s) { counts[s] = shown.filter(function (t) { return t.status === s; }).length; });
-
-    var h = '<div class="ptools">' +
-      '<div class="seg" role="group" aria-label="Filters">' +
-      '<button type="button" class="chipbtn" data-pf="mine" aria-pressed="' + !!f.mine + '">Mijn taken</button>' +
-      '<button type="button" class="chipbtn" data-pf="iter" aria-pressed="' + !!f.iter + '">Deze iteratie</button>' +
-      '<button type="button" class="chipbtn" data-pf="blocked" aria-pressed="' + !!f.blocked + '">Vastgelopen of te laat</button></div>' +
-      '<label class="pfield" for="pf-outcome">Outcome <select id="pf-outcome">' + opt('', 'Alle outcomes', f.outcome || '') + outs.map(function (o) { return opt(o.id, o.title || '(zonder titel)', f.outcome || ''); }).join('') + opt('_run', 'Run & overig', f.outcome || '') + '</select></label>' +
-      '<span style="flex:1"></span>' +
-      (S.readOnly ? '' : '<button type="button" class="btn primary" data-pact="add">+ Taak</button>') + '</div>';
-    if (over.length) h += '<p class="wipwarn">Te veel tegelijk: ' + over.map(function (k) { return esc(k) + ' heeft ' + wip[k] + ' taken bezig'; }).join(', ') + ' (afspraak: maximaal ' + WIP_LIMIT + ').</p>';
-    if (f.mine && !myName()) h += '<p class="wipwarn">Vul rechtsboven je naam in om je eigen taken te zien.</p>';
-
-    h += '<div class="pbox"><div class="pgrid">' +
-      '<div class="ph">Outcome</div>' + Object.keys(TSTATUS).map(function (s) { return '<div class="ph s-' + s + '">' + TSTATUS[s] + ' <span class="cnt">' + counts[s] + '</span></div>'; }).join('');
-    rows.forEach(function (r) {
-      var rt = all.filter(function (t) { return (t.outcome || '') === r.id && (r.run || S.outcomes[t.outcome]); });
-      if (r.run) rt = all.filter(function (t) { return !t.outcome || !S.outcomes[t.outcome]; });
-      var done = rt.filter(function (t) { return t.status === 'done'; }).length;
-      h += '<div class="plabel' + (r.run ? ' run' : '') + '"><b>' + esc(r.title) + '</b><span class="meta">' + done + '/' + rt.length + ' klaar</span></div>';
-      Object.keys(TSTATUS).forEach(function (s) {
-        var cards = rt.filter(function (t) { return t.status === s && plannerFilter(t, T); }).map(function (t) { return tcard(t, T); }).join('');
-        h += '<div class="pcell s-' + s + '" data-tdrop-outcome="' + esc(r.id) + '" data-tdrop-status="' + s + '">' + cards +
-          (S.readOnly ? '' : '<button type="button" class="add" data-pact="addhere" data-outcome="' + esc(r.id) + '" data-status="' + s + '" aria-label="Taak toevoegen: ' + esc(r.title) + ', ' + TSTATUS[s] + '">+</button>') + '</div>';
-      });
-    });
-    h += '</div></div>';
-    h += '<datalist id="ownerList">' + knownOwners().map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join('') + '</datalist>';
-    el.innerHTML = h;
-  }
-
-  $('planner').addEventListener('click', function (e) {
-    if (drag.suppress) { drag.suppress = false; return; }
-    var pf = e.target.closest('[data-pf]');
-    if (pf) { S.pf = S.pf || {}; S.pf[pf.dataset.pf] = !S.pf[pf.dataset.pf]; saveView(); renderPlanner(); return; }
-    var b = e.target.closest('[data-pact]'); if (!b) return;
-    var a = b.dataset.pact;
-    if (a === 'task') openDrawer({ kind: 't', id: b.dataset.id });
-    else if (a === 'add' && !S.readOnly) { var fo = (S.pf || {}).outcome; addTask({ outcome: fo && fo !== '_run' ? fo : '', iter: timeInfo().nowIdx >= 0 ? timeInfo().nowIdx : null }); }
-    else if (a === 'addhere' && !S.readOnly) addTask({ outcome: b.dataset.outcome, status: b.dataset.status, iter: timeInfo().nowIdx >= 0 ? timeInfo().nowIdx : null });
-  });
-  $('planner').addEventListener('change', function (e) {
-    if (e.target.id === 'pf-outcome') { S.pf = S.pf || {}; S.pf.outcome = e.target.value; saveView(); renderPlanner(); }
-  });
-
-  /* ---------- weekly sync ---------- */
-  var timer = { left: 300, running: false, h: null };
-  function fmtTime(s) { var m = Math.floor(Math.max(0, s) / 60), r = Math.max(0, s) % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
-  function paintTimer() {
-    var el = $('stime'), btn = $('sTimerBtn'); if (!el) return;
-    el.textContent = timer.left > 0 ? fmtTime(timer.left) : 'Tijd!';
-    el.classList.toggle('over', timer.left <= 0);
-    if (btn) btn.textContent = timer.running ? 'Pauze' : (timer.left < 300 ? 'Verder' : 'Start timer');
-  }
-  function startTimer() { if (timer.running) return; timer.running = true; timer.h = setInterval(function () { timer.left--; paintTimer(); if (timer.left <= -600) stopTimer(); }, 1000); paintTimer(); }
-  function stopTimer() { timer.running = false; clearInterval(timer.h); timer.h = null; paintTimer(); }
-  function resetTimer(keep) { var was = timer.running; stopTimer(); timer.left = 300; if (keep && was) startTimer(); paintTimer(); }
-
-  function renderSync() {
-    var el = $('sync'); if (!el) return;
-    if (!S.ready) { el.innerHTML = '<div class="empty">Laden…</div>'; return; }
-    var a = document.activeElement, keepNote = $('sync-ci-note') ? $('sync-ci-note').value : '', keepConf = $('sync-ci-conf') ? $('sync-ci-conf').value : '3', hadFocus = a && a.id;
-    var T = timeInfo(), outs = sortedOutcomes(), ms = msList(), tasks = taskList(), names = iterNames();
-    var n = outs.length + 1;
-    S.syncIdx = Math.max(0, Math.min(n - 1, num(S.syncIdx)));
-    var i = S.syncIdx, o = outs[i];
-    var nav = '<div class="sdots" role="group" aria-label="Onderdelen">' + outs.map(function (x, k) {
-      return '<button type="button" class="sdot' + (k === i ? ' on' : '') + '" data-sact="go" data-i="' + k + '" aria-label="' + esc(x.title || 'Outcome') + '"' + (k === i ? ' aria-current="step"' : '') + '>' + (k + 1) + '</button>';
-    }).join('') + '<button type="button" class="sdot' + (i === n - 1 ? ' on' : '') + '" data-sact="go" data-i="' + (n - 1) + '" aria-label="Afronden">✓</button></div>';
-    var head = '<div class="shead"><div><p class="eyebrow">Weekly sync · ' + (o ? 'outcome ' + (i + 1) + ' van ' + outs.length : 'afronden') + '</p>' +
-      '<h2>' + esc(o ? (o.title || '(zonder titel)') : 'Afronden') + '</h2></div>' +
-      '<div class="stimer"><span id="stime" class="num">5:00</span><button type="button" class="btn" id="sTimerBtn" data-sact="timer">Start timer</button><button type="button" class="btn" data-sact="reset" aria-label="Timer opnieuw">↺</button></div>' +
-      '<div class="snav"><button type="button" class="btn" data-sact="prev"' + (i === 0 ? ' disabled' : '') + '>← Vorige</button><button type="button" class="btn primary" data-sact="next"' + (i === n - 1 ? ' disabled' : '') + '>Volgende →</button></div></div>';
-
-    var body;
-    if (o) {
-      var st = outcomeStats(o, T, ms), cis = checkinsOf(o), last = cis[cis.length - 1];
-      var thisWeek = last && daysSince(last.date) != null && daysSince(last.date) < 7;
-      var krs = Array.isArray(o.krs) ? o.krs : [];
-      var c1 = '<section class="sbox"><div class="otop"><span class="pill h-' + st.health + '">' + HEALTH[st.health] + '</span>' + (o.commitment === 'stretch' ? '<span class="tag">Stretch</span>' : '') + '</div>' +
-        '<div class="bar"><div class="fill f-' + st.health + '" style="width:' + st.pct + '%"></div><div class="exp" style="left:' + st.expected + '%"></div></div>' +
-        '<span class="meta"><span class="num" style="color:var(--ink)">' + st.pct + '%</span> gerealiseerd · verwacht ' + st.expected + '%</span>' +
-        '<ul class="krs">' + krs.map(function (k) { var p = krPct(k), u = k.unit || ''; return '<li><span class="kt">' + hiNums(k.text) + '</span><span class="kv"><span class="bar thin"><span class="fill" style="display:block;width:' + p + '%;background:var(--muted)"></span></span><span class="num">' + esc(num(k.current) + u + ' / ' + num(k.target) + u) + '</span></span></li>'; }).join('') + '</ul>' +
-        '<div class="sci"><h3>Check-in</h3>' + (last ? '<p class="meta">Vorige: <span class="conf c-' + confClass(last.confidence) + '">' + num(last.confidence) + '/5</span> ' + esc(agoLabel(daysSince(last.date))) + (last.note ? ' · “' + esc(last.note) + '”' : '') + '</p>' : '<p class="meta">Nog geen check-in.</p>') +
-        (thisWeek ? '<p class="okmsg">Deze week al ingecheckt.</p>' : '') +
-        (S.readOnly ? '' : '<div class="cigrid"><label class="field">Vertrouwen<select id="sync-ci-conf">' + [5, 4, 3, 2, 1].map(function (k) { return opt(k, k + ' – ' + CONF[k], keepConf); }).join('') + '</select></label>' +
-          '<label class="field">Wat zien we?<input id="sync-ci-note" type="text" value="' + esc(keepNote) + '" placeholder="Wat is bewogen, wat zit tegen?"></label>' +
-          '<button type="button" class="btn primary" data-sact="checkin">Opslaan</button></div>') + '</div></section>';
-
-      var om = ms.filter(function (m) { return m.row === o.id; });
-      var near = om.filter(function (m) { var it = iterOf(m); return it === T.nowIdx || it === T.nowIdx + 1 || (T.nowIdx < 0 && it <= 1) || (m.status !== 'done' && m.status !== 'missed' && T.nowIdx >= 0 && it < T.nowIdx); });
-      var c2 = '<section class="sbox"><h3>Mijlpalen: nu en volgende iteratie</h3>' + (near.length ? '<ul class="slist">' + near.map(function (m) {
-        var s = msState(m, T), tk = tasksFor(m.id), tdone = tk.filter(function (t) { return t.status === 'done'; }).length;
-        return '<li><button type="button" class="srow" data-sact="ms" data-id="' + esc(m.id) + '">' + diamond(m.type) + '<span class="st">' + esc(m.title || '') + '<span class="meta">' + esc(names[iterOf(m)] || '') + (tk.length ? ' · ' + tdone + '/' + tk.length + ' taken klaar' : '') + '</span></span><span class="cstat st-' + (s.cls === 'late' ? 'risk' : s.cls) + '">' + s.icon + esc(s.label) + '</span></button></li>';
-      }).join('') + '</ul>' : '<p class="meta">Geen mijlpalen in deze of de volgende iteratie.</p>') + '</section>';
-
-      var ot = tasks.filter(function (t) { return t.outcome === o.id; });
-      var stuck = ot.filter(function (t) { return t.status === 'waiting' || taskLate(t, T); });
-      var doing = ot.filter(function (t) { return t.status === 'doing'; });
-      var c3 = '<section class="sbox"><h3>Taken die aandacht vragen</h3>' + (S.tasksMissing ? '<p class="meta">Planner nog niet geactiveerd.</p>' :
-        (stuck.length ? '<div class="sstack">' + stuck.map(function (t) { return tcard(t, T); }).join('') + '</div>' : '<p class="okmsg">Niets vastgelopen of te laat.</p>') +
-        '<h3>Bezig (' + doing.length + ')</h3>' + (doing.length ? '<div class="sstack">' + doing.map(function (t) { return tcard(t, T); }).join('') + '</div>' : '<p class="meta">Niets in uitvoering.</p>') +
-        (S.readOnly ? '' : '<button type="button" class="btn ghost" data-sact="addtask" data-outcome="' + esc(o.id) + '">+ Taak</button>')) + '</section>';
-      body = '<div class="sgrid">' + c1 + c2 + c3 + '</div>';
-    } else {
-      var noCi = outs.filter(function (x) { var c = checkinsOf(x); var l = c[c.length - 1]; return !l || daysSince(l.date) == null || daysSince(l.date) >= 7; });
-      var stuckAll = tasks.filter(function (t) { return t.status === 'waiting' || taskLate(t, T); });
-      var lateMs = ms.filter(function (m) { return msState(m, T).cls === 'late' || m.status === 'risk'; });
-      body = '<div class="sgrid">' +
-        '<section class="sbox"><h3>Nog geen check-in deze week</h3>' + (noCi.length ? '<ul class="slist">' + noCi.map(function (x) { return '<li><button type="button" class="srow" data-sact="go" data-i="' + outs.indexOf(x) + '"><span class="st">' + esc(x.title || '') + '</span><span class="cstat">Naar check-in →</span></button></li>'; }).join('') + '</ul>' : '<p class="okmsg">Alle outcomes zijn deze week ingecheckt.</p>') + '</section>' +
-        '<section class="sbox"><h3>Mijlpalen met risico of verlopen</h3>' + (lateMs.length ? '<ul class="slist">' + lateMs.map(function (m) { var s = msState(m, T); return '<li><button type="button" class="srow" data-sact="ms" data-id="' + esc(m.id) + '">' + diamond(m.type) + '<span class="st">' + esc(m.title || '') + '<span class="meta">' + esc((S.outcomes[m.row] ? S.outcomes[m.row].title : '(oude rij)') + ' · ' + (names[iterOf(m)] || '')) + '</span></span><span class="cstat st-risk">' + s.icon + esc(s.label) + '</span></button></li>'; }).join('') + '</ul>' : '<p class="okmsg">Geen mijlpalen met risico.</p>') + '</section>' +
-        '<section class="sbox"><h3>Vastgelopen of te late taken</h3>' + (S.tasksMissing ? '<p class="meta">Planner nog niet geactiveerd.</p>' : stuckAll.length ? '<div class="sstack">' + stuckAll.map(function (t) { return tcard(t, T); }).join('') + '</div>' : '<p class="okmsg">Niets vastgelopen.</p>') + '</section>' +
-        '</div>';
-    }
-    el.innerHTML = '<div class="syncwrap">' + head + nav + body + '</div>';
-    paintTimer();
-    if (hadFocus && $(hadFocus)) { var f2 = $(hadFocus); f2.focus(); }
-  }
-
-  $('sync').addEventListener('click', function (e) {
-    var tc = e.target.closest('[data-pact="task"]'); if (tc) { openDrawer({ kind: 't', id: tc.dataset.id }); return; }
-    var b = e.target.closest('[data-sact]'); if (!b) return;
-    var a = b.dataset.sact;
-    if (a === 'next' || a === 'prev' || a === 'go') {
-      S.syncIdx = a === 'go' ? num(b.dataset.i) : num(S.syncIdx) + (a === 'next' ? 1 : -1);
-      var ni = $('sync-ci-note'); if (ni) ni.value = '';
-      resetTimer(true); renderSync(); window.scrollTo(0, 0);
-    }
-    else if (a === 'timer') { if (timer.running) stopTimer(); else startTimer(); }
-    else if (a === 'reset') resetTimer(false);
-    else if (a === 'ms') openDrawer({ kind: 'm', id: b.dataset.id });
-    else if (a === 'addtask' && !S.readOnly) addTask({ outcome: b.dataset.outcome, iter: timeInfo().nowIdx >= 0 ? timeInfo().nowIdx : null });
-    else if (a === 'checkin' && !S.readOnly) {
-      var o = sortedOutcomes()[S.syncIdx]; if (!o) return;
-      var cis = clone(Array.isArray(o.checkins) ? o.checkins : []);
-      cis.push({ id: rid('ci'), date: new Date().toISOString(), confidence: num($('sync-ci-conf').value) || 3, note: $('sync-ci-note').value.trim(), by: myName() || '' });
-      $('sync-ci-note').value = '';
-      queue('outcomes', o.id, { checkins: cis }, 0);
-      toast('Check-in opgeslagen.');
-    }
-  });
 
   /* ---------- laden + realtime ---------- */
   function overlay(col, id, body) { var p = pending[col + '/' + id]; return p ? Object.assign({}, body, p.patch) : body; }
@@ -1891,7 +1801,7 @@
       if (res[2].data[0]) applySettings(res[2].data[0]);
       S.ready = true; $('btnAddOutcome').disabled = false; $('btnAddMs').disabled = false;
       renderAll();
-      return Promise.all([loadTasks(), loadOgsm(), loadDecisions(), loadAbsences()]);
+      return Promise.all([loadOgsm(), loadDecisions(), loadAbsences(), loadMeasures()]);
     });
   }
   function loadOgsm() {
@@ -1902,6 +1812,15 @@
       S.ogsm = g; renderAll();
       if (!S.ogsmChannel) S.ogsmChannel = S.sb.channel('cio-pi-ogsm').on('postgres_changes', { event: '*', schema: 'public', table: 'ogsm' }, onChange('ogsm')).subscribe();
     }, function () { S.ogsmMissing = true; renderAll(); });
+  }
+  function loadMeasures() {
+    return Promise.resolve(S.sb.from('measures').select('*')).then(function (r) {
+      if (r.error) { S.measuresMissing = true; renderAll(); return; }
+      S.measuresMissing = false;
+      var d = {}; (r.data || []).forEach(function (row) { d[row.id] = overlay('measures', row.id, fromRow(row)); });
+      S.measures = d; S.mSig = null; renderAll();
+      if (!S.measChannel) S.measChannel = S.sb.channel('cio-pi-measures').on('postgres_changes', { event: '*', schema: 'public', table: 'measures' }, onChange('measures')).subscribe();
+    }, function () { S.measuresMissing = true; renderAll(); });
   }
   function loadAbsences() {
     return Promise.resolve(S.sb.from('absences').select('*')).then(function (r) {
@@ -1921,16 +1840,6 @@
       if (!S.decChannel) S.decChannel = S.sb.channel('cio-pi-decisions').on('postgres_changes', { event: '*', schema: 'public', table: 'decisions' }, onChange('decisions')).subscribe();
     }, function () { S.decisionsMissing = true; renderAll(); });
   }
-  function loadTasks() {
-    return Promise.resolve(S.sb.from('tasks').select('*')).then(function (r) {
-      if (r.error) { S.tasksMissing = true; renderAll(); return; }
-      S.tasksMissing = false;
-      var t = {}; (r.data || []).forEach(function (row) { t[row.id] = overlay('tasks', row.id, fromRow(row)); });
-      S.tasks = t; renderAll();
-      if (!S.taskChannel) S.taskChannel = S.sb.channel('cio-pi-tasks').on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, onChange('tasks')).subscribe();
-    }, function () { S.tasksMissing = true; renderAll(); });
-  }
-
   function onChange(col) {
     return function (payload) {
       var store = storeFor(col);

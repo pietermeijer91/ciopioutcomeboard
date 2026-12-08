@@ -1,11 +1,14 @@
 /*
- * Demomodus: open index.html?demo
- * Vervangt Supabase door een nep-database in het geheugen met voorbeelddata.
- * Niets wordt opgeslagen; herladen zet alles terug. Bedoeld om wijzigingen te
- * testen zonder de echte database te raken (door mensen én door Claude Code).
+ * Demo en lokale modus: vervangt Supabase door een database in het geheugen met voorbeelddata.
+ *
+ * - index.html?demo: demomodus. Niets wordt opgeslagen; herladen zet alles terug.
+ *   Bedoeld om te testen zonder de echte database te raken (door mensen én door Claude Code).
+ * - Geen Supabase ingesteld in config.js (en geen ?demo): lokale modus. Wijzigingen worden
+ *   bewaard in deze browser (localStorage, sleutel cio-local-db-v1); collega's zien ze niet.
  */
 (function () {
   window.LACE_DEMO = true;
+  var LOCAL = !/[?&]demo\b/.test(location.search), KEY = 'cio-local-db-v1';
   window.LACE_CONFIG = { supabaseUrl: 'https://demo.invalid', supabaseAnonKey: 'demo' };
   // index.html?demo&login test het wachtwoordscherm (wachtwoord: CIO)
   var withLogin = /[?&]login\b/.test(location.search);
@@ -21,8 +24,24 @@
   function out(id, team, goal, title, owner, order, krs, extra) { return Object.assign({ id: id, cio_ref: team, ogsm_ref: goal, title: title, owner: owner, sort_order: order, commitment: 'committed', krs: krs, contribs: [], checkins: [], checks: {}, updated_by: 'Demo', updated_at: daysAgo(2) }, extra || {}); }
   function ms(id, row, iter, title, type, status, deps, extra) { return Object.assign({ id: id, row_ref: row, contrib_ref: '', iter: iter, title: title, type: type, status: status, depends_on: deps || [], created_at: daysAgo(40) }, extra || {}); }
 
+  // KPI's per doel (OGSM Measures), per maand tot en met vorige maand ingevuld
+  function series(s, t, f, wob) { var v = {}, y = today.getFullYear(); for (var i = 0; i < today.getMonth(); i++) { var x = s + (t - s) * ((i + 1) / 12) * f + (i % 3 - 1) * wob; v[y + '-' + ('0' + (i + 1)).slice(-2)] = Math.round(x * 10) / 10; } return v; }
+  function measureRows() {
+    var y = today.getFullYear();
+    function m(id, goal, title, unit, s, t, owner, f, wob, order) { return { id: id, goal_ref: goal, title: title, unit: unit, start: s, target: t, owner: owner, year: y, values: series(s, t, f, wob), sort_order: order }; }
+    return [
+      m('me1', 'g1', 'Kritieke bevindingen bij audit', '', 12, 0, 'Femke', 1.05, 0.4, 1),
+      m('me2', 'g1', 'Datadelingen met DPIA', '%', 40, 100, 'Eva', 0.7, 2, 2),
+      m('me3', 'g1', 'Beschikbaarheid kernplatform', '%', 99.2, 99.9, 'Gijs', 1, 0.05, 3),
+      m('me4', 'g2', 'Medewerkers die wekelijks AI gebruiken', '%', 10, 50, 'Ivo', 1.1, 1.5, 1),
+      m('me5', 'g2', 'Datasets met eigenaar', '%', 20, 80, 'Hanna', 0.95, 1, 2),
+      m('me6', 'g3', 'Predictability CIO Office', '%', 65, 85, 'Karin', 0.6, 2, 1),
+      m('me7', 'g3', 'Doorlooptijd portfoliobesluit', 'weken', 6, 2, 'Lars', 0.9, 0.2, 2)
+    ];
+  }
+
   var db = {
-    settings: [{ id: 'pi', pi_start: iso(start), iteration_weeks: 2, pi_name: 'Voorbeeld-PI', iteration_count: 5, ip_iteration: false, next_pi_name: '27.2' }],
+    settings: [{ id: 'pi', pi_start: iso(start), iteration_weeks: 2, pi_name: '26.5', iteration_count: 5, ip_iteration: false, next_pi_name: '27.1' }],
     ogsm: [
       { id: 'objective', kind: 'objective', title: 'Voorbeeld: IT, data en strategie in lijn, zodat EDSN veilig en wendbaar bijdraagt aan de energietransitie', sort_order: 0 },
       // CIO Office-doelen (eerste kolom)
@@ -86,6 +105,11 @@
       out('o14', 'tbso', 'g3', 'Portfolio-keuzes op basis van strategische fit', 'Lars', 14,
         [kr('k27', 'Epics met fit-score bij de portfoliokeuze', 'leading', 0, 100, 40, '%'), kr('k28', 'Besluiten in portfolio-overleg binnen 2 weken', 'lagging', 30, 80, 45, '%')],
         { bv_planned: 5 }),
+      // Vorige PI (26.4): staan niet op het bord, wel in het jaaroverzicht
+      out('q1', 'tsec', 'g1', 'Phishing-meldingen sneller opgepakt', 'Femke', 201, [kr('kq1', 'Meldingen binnen 1 dag opgepakt', 'lagging', 40, 90, 92, '%'), kr('kq2', 'Teams met phishing-training', 'leading', 2, 9, 9)], { pi: '26.4', bv_planned: 8, bv_actual: 8 }),
+      out('q2', 'tdat', 'g2', 'Datastrategie vastgesteld en gedeeld', 'Hanna', 202, [kr('kq3', 'Afdelingen die de strategie kennen', 'lagging', 0, 12, 12), kr('kq4', 'Data-eigenaren benoemd', 'leading', 5, 30, 24)], { pi: '26.4', bv_planned: 8, bv_actual: 6 }),
+      out('q3', 'tlac', 'g3', 'PI Planning in één dag', 'Karin', 203, [kr('kq5', 'Duur PI Planning in dagen', 'lagging', 2, 1, 1), kr('kq6', 'Teams met voorbereide outcomes', 'leading', 20, 100, 100, '%')], { pi: '26.4', bv_planned: 5, bv_actual: 5 }),
+      out('q4', 'tai', 'g2', 'AI-beleid voor medewerkers', 'Ivo', 204, [kr('kq7', 'Medewerkers die het AI-beleid kennen', 'lagging', 0, 80, 55, '%'), kr('kq8', 'Vragen bij het AI-loket', 'leading', 0, 40, 31)], { pi: '26.4', bv_planned: 5, bv_actual: 3 }),
       // Lege outcome zonder doel en team, om mee te testen
       { id: 'o99', title: '[Lege outcome om mee te testen]', sort_order: 99, commitment: 'committed', krs: [], contribs: [], checkins: [] },
       // Parkeerplaats
@@ -116,7 +140,13 @@
       ms('m21', 'o12', 2, 'Flow-dashboard eerste ART', 'release', 'planned', ['m11'], { committed: false }),
       ms('m22', 'o13', 1, 'OGSM vertaald naar outcomes', 'fixed', 'done'),
       ms('m23', 'o14', 2, 'Fit-score in portfolio-overleg', 'learn', 'planned', ['m22']),
-      ms('m24', 'p1', 1, 'Voorbereid voor volgende PI', 'learn', 'planned')
+      ms('m24', 'p1', 1, 'Voorbereid voor volgende PI', 'learn', 'planned'),
+      ms('mq1', 'q1', 1, 'Meldknop in Outlook', 'release', 'done'),
+      ms('mq2', 'q1', 3, 'Phishing-oefening', 'sync', 'done'),
+      ms('mq3', 'q2', 2, 'Datastrategie in MT', 'fixed', 'done'),
+      ms('mq4', 'q3', 4, 'PI Planning 26.5 in één dag', 'fixed', 'done'),
+      ms('mq5', 'q4', 2, 'AI-beleid gepubliceerd', 'release', 'done'),
+      ms('mq6', 'q4', 4, 'Evaluatie AI-loket', 'learn', 'missed')
     ],
     absences: [
       { id: 'a1', kind: 'vakantie', name: 'Eva', start_date: inDays(3), end_date: inDays(12) },
@@ -132,16 +162,23 @@
       { id: 'd4', kind: 'confirmed', title: 'Alle teams plannen deze PI op dit bord', notes: '', owner: 'Lars', due: null, outcome_ref: 'o13', sort_order: 4 },
       { id: 'd5', kind: 'action', title: 'Afspraken architectuurboard en privacy-check', notes: '', owner: 'Daan', due: inDays(-2), outcome_ref: 'o1', sort_order: 5 }
     ],
-    tasks: [
-      { id: 't1', title: 'Domeinen review architectuur', outcome_ref: 'o1', milestone_ref: 'm2', owner: 'Daan', status: 'doing', iter: 2, checklist: [], notes: '', sort_order: 1, created_at: daysAgo(10) },
-      { id: 't2', title: 'DPIA’s AI-use cases plannen', outcome_ref: 'o2', milestone_ref: 'm4', owner: 'Eva', status: 'waiting', iter: 2, checklist: [], notes: 'Wacht op architectuur', sort_order: 2, created_at: daysAgo(9) },
-      { id: 't3', title: 'Conditional access testen', outcome_ref: 'o3', milestone_ref: 'm6', owner: 'Femke', status: 'doing', iter: 2, checklist: [], notes: '', sort_order: 3, created_at: daysAgo(8) },
-      { id: 't4', title: 'Licenties Copilot bestellen', outcome_ref: 'o10', milestone_ref: 'm17', owner: 'Joost', status: 'todo', iter: 2, checklist: [], notes: '', sort_order: 4, created_at: daysAgo(7) },
-      { id: 't5', title: 'Dashboard-template flow', outcome_ref: 'o12', milestone_ref: 'm21', owner: 'Karin', status: 'todo', iter: 2, checklist: [], notes: '', sort_order: 5, created_at: daysAgo(6) },
-      { id: 't7', title: 'Reviewronde plannen', outcome_ref: 'o1', milestone_ref: 'm2', owner: 'Daan', status: 'done', iter: 1, checklist: [], notes: '', sort_order: 7, created_at: daysAgo(12) },
-      { id: 't6', title: 'Patchronde werkplekken', outcome_ref: '', milestone_ref: '', owner: 'Joost', status: 'doing', iter: 2, checklist: [], notes: '', sort_order: 6, created_at: daysAgo(4) }
-    ]
+    measures: measureRows()
   };
+
+  // Lokale modus: eerder bewaarde gegevens laden; tabellen die er nog niet waren komen uit de voorbeelddata
+  if (LOCAL) {
+    try {
+      var saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (saved && saved.v === 1 && saved.db) Object.keys(saved.db).forEach(function (t) { db[t] = saved.db[t]; });
+    } catch (e) {}
+  }
+  function persist() { if (LOCAL) try { localStorage.setItem(KEY, JSON.stringify({ v: 1, db: db })); } catch (e) {} }
+  // Leeg bord: alleen PI-instellingen en de 9 teams (zoals supabase/seed.sql)
+  function emptyDb() {
+    var t = db.ogsm.filter(function (g) { return g.kind === 'cio'; }).map(function (g) { return Object.assign({}, g, { owner: '' }); });
+    var mon = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7));
+    return { settings: [{ id: 'pi', pi_start: iso(new Date(mon.getTime() + 12 * 36e5)), iteration_weeks: 2, pi_name: '', iteration_count: 4, ip_iteration: true, next_pi_name: '' }], ogsm: t, outcomes: [], milestones: [], absences: db.absences.filter(function (a) { return a.kind === 'feestdag' || a.kind === 'schoolvakantie'; }), decisions: [], measures: [] };
+  }
 
   function query(table) {
     var op = 'select', payload = null, filters = [];
@@ -159,6 +196,7 @@
         if (op === 'update') rows.forEach(function (r) { if (match(r)) Object.assign(r, payload); });
         if (op === 'upsert') { var ex = rows.find(function (r) { return r.id === payload.id; }); if (ex) Object.assign(ex, payload); else rows.push(Object.assign({}, payload)); }
         if (op === 'delete') db[table] = rows.filter(function (r) { return !match(r); });
+        if (op !== 'select') persist();
         var data = op === 'select' ? JSON.parse(JSON.stringify((db[table] || []).filter(match))) : null;
         return Promise.resolve({ data: data, error: null }).then(resolve, reject);
       }
@@ -186,7 +224,18 @@
   document.addEventListener('DOMContentLoaded', function () {
     var b = document.createElement('div');
     b.className = 'demobar';
-    b.textContent = 'Demomodus: voorbeelddata met verzonnen namen en cijfers, er wordt niets opgeslagen. Herlaad de pagina om opnieuw te beginnen.';
+    if (!LOCAL) b.textContent = 'Demomodus: voorbeelddata met verzonnen namen en cijfers, er wordt niets opgeslagen. Herlaad de pagina om opnieuw te beginnen.';
+    else {
+      b.classList.add('local');
+      b.innerHTML = '<span>Lokale modus: er is nog geen gedeelde database. Je wijzigingen worden bewaard in deze browser; collega\'s zien ze niet.</span> ' +
+        '<button type="button" class="btn small" data-local="demo">Voorbeelddata terugzetten</button> <button type="button" class="btn small" data-local="empty">Leeg beginnen</button>';
+      b.addEventListener('click', function (e) {
+        var k = e.target.closest('[data-local]'); if (!k) return;
+        if (k.dataset.local === 'demo') { try { localStorage.removeItem(KEY); } catch (er) {} }
+        else { try { localStorage.setItem(KEY, JSON.stringify({ v: 1, db: emptyDb() })); } catch (er) {} }
+        location.reload();
+      });
+    }
     document.body.insertBefore(b, document.body.firstChild);
   });
 })();
