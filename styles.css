@@ -910,3 +910,59 @@ label.check{display:flex;align-items:center;gap:8px;font-size:13px;min-height:36
   body.printing-report .rteam{break-inside:avoid}
   body.printing-report .rsum{break-after:avoid}
 }
+
+/* ---------- Cascadering ---------- */
+.gedit{margin-left:auto;min-width:32px;min-height:32px;padding:0 6px}
+.oghead .ogowner + .gedit{margin-left:4px}
+.gprogwrap{display:flex;flex-direction:column;gap:4px;padding-left:16px;margin-top:2px}
+.gprog{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:11px}
+.gprog b{font-size:13px}
+.gprog .meta{font-size:11px;width:100%}
+.edsnband{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 14px;background:var(--og-bg,var(--surface-2));border-bottom:1px solid var(--line);border-top:2px solid var(--og-line,var(--line-strong));font-size:13px}
+.edsnband.none{color:var(--muted)}
+.edsnband .eb-l{font-size:11px;font-weight:600;color:var(--muted)}
+.edsnband .eb-t{border:0;background:none;padding:0;font:inherit;font-weight:700;font-size:14px;color:var(--og-fg,var(--ink));cursor:pointer;text-align:left;min-height:32px}
+.edsnband .eb-t:hover{text-decoration:underline}
+#cascade{min-width:0;display:flex;flex-direction:column;gap:14px}
+.ctree{display:flex;flex-direction:column;gap:18px;overflow-x:auto;padding:4px 2px 12px;position:relative}
+.cpair{display:flex;align-items:flex-start}
+.cch{display:flex;flex-direction:column;gap:8px;position:relative;padding-left:28px;margin-left:0}
+.cch > .citem{position:relative}
+.cch > .citem::before{content:"";position:absolute;left:-14px;top:24px;width:14px;border-top:2px solid var(--line-strong)}
+.cch > .citem::after{content:"";position:absolute;left:-14px;top:-8px;bottom:0;border-left:2px solid var(--line-strong)}
+.cch > .citem:first-child::after{top:24px}
+.cch > .citem:last-child::after{bottom:auto;height:32px}
+.cch > .citem:only-child::after{display:none}
+.cpair > .cnode{position:relative}
+.cpair > .cnode + .cch::before{content:"";position:absolute;left:0;top:24px;width:14px;border-top:2px solid var(--line-strong)}
+.cnode{display:flex;flex-direction:column;gap:4px;width:250px;flex:none;padding:8px 10px;border:1px solid var(--line);border-left:5px solid var(--og-line,var(--line-strong));border-radius:10px;background:var(--surface);text-align:left;font:inherit;color:inherit}
+button.cnode{cursor:pointer}
+button.cnode:hover,button.cnode:focus-visible{box-shadow:var(--shadow)}
+.cnode.edsn{background:var(--og-bg,var(--surface-2));width:240px}
+.cnode.goal{width:260px}
+.cnode.team{width:200px}
+.cnode.out{width:280px;border-left-color:var(--accent)}
+.cn-top{display:flex;align-items:center;gap:6px}
+.cn-l{font-size:10.5px;font-weight:600;color:var(--muted)}
+.cn-t{font-weight:600;font-size:13px;line-height:1.3}
+.cn-p{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:11px}
+.cn-p b{font-size:13px}
+.cn-bar{display:block;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.cn-bar span{display:block;height:100%}
+.cn-k{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--muted)}
+.cn-k > span{display:inline-flex;align-items:center;gap:4px}
+.cempty{display:inline-block;padding:10px 0;font-size:12px;color:var(--muted)}
+.glist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.glist li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center}
+.rprog{display:flex;flex-direction:column;gap:4px;max-width:520px}
+.mt-act{white-space:nowrap}
+.mlinkbtn{min-width:44px}
+.mlinkbtn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.mlinkrow td{background:var(--surface-2)}
+.mlink{display:flex;flex-direction:column;gap:8px;padding:8px}
+.mlink .mmode{max-width:340px}
+.mlo{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:0}
+.mlo legend{font-size:12px;font-weight:600;padding:0 4px}
+.mlo .ck{display:flex;align-items:center;gap:8px;min-height:32px;font-size:13px}
+.mtable input.auto{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+@media (max-width:760px){ .cnode,.cnode.goal,.cnode.edsn,.cnode.team,.cnode.out{width:200px} }

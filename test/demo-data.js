@@ -34,7 +34,7 @@
       m('me2', 'g1', 'Datadelingen met DPIA', '%', 40, 100, 'Eva', 0.7, 2, 2),
       m('me3', 'g1', 'Beschikbaarheid kernplatform', '%', 99.2, 99.9, 'Gijs', 1, 0.05, 3),
       m('me4', 'g2', 'Medewerkers die wekelijks AI gebruiken', '%', 10, 50, 'Ivo', 1.1, 1.5, 1),
-      m('me5', 'g2', 'Datasets met eigenaar', '%', 20, 80, 'Hanna', 0.95, 1, 2),
+      Object.assign(m('me5', 'g2', 'Datasets met eigenaar', '%', 20, 80, 'Hanna', 0.95, 1, 2), { kr_refs: [{ o: 'o6', k: 'k11' }], kr_mode: 'sum' }),
       m('me6', 'g3', 'Predictability CIO Office', '%', 65, 85, 'Karin', 0.6, 2, 1),
       m('me7', 'g3', 'Doorlooptijd portfoliobesluit', 'weken', 6, 2, 'Lars', 0.9, 0.2, 2)
     ];
@@ -44,10 +44,14 @@
     settings: [{ id: 'pi', pi_start: iso(start), iteration_weeks: 2, pi_name: '26.5', iteration_count: 5, ip_iteration: false, next_pi_name: '27.1' }],
     ogsm: [
       { id: 'objective', kind: 'objective', title: 'Voorbeeld: IT, data en strategie in lijn, zodat EDSN veilig en wendbaar bijdraagt aan de energietransitie', sort_order: 0 },
+      // EDSN-doelen (bovenste laag van de cascadering)
+      { id: 'e1', kind: 'edsn', code: 'E1', title: 'Een betrouwbaar en veilig energiedatastelsel', strategy: 'Data delen met vertrouwen', owner: 'Directie', color: 4, sort_order: 1 },
+      { id: 'e2', kind: 'edsn', code: 'E2', title: 'Data versnelt de energietransitie', strategy: 'Datagedreven sturen', owner: 'Directie', color: 2, sort_order: 2 },
+      { id: 'e3', kind: 'edsn', code: 'E3', title: 'Een wendbare en efficiënte organisatie', strategy: 'Wendbaar werken', owner: 'Directie', color: 1, sort_order: 3 },
       // CIO Office-doelen (eerste kolom)
-      { id: 'g1', kind: 'goal', code: 'D1', title: 'Veilig en betrouwbaar datadelen', strategy: 'Security en privacy by design', measure: '0 kritieke bevindingen bij audit', owner: 'Anne', color: 4, sort_order: 1 },
-      { id: 'g2', kind: 'goal', code: 'D2', title: 'Datagedreven en AI-native werken', strategy: 'Data als product, AI in het dagelijks werk', measure: '50% medewerkers gebruikt AI wekelijks', owner: 'Bas', color: 2, sort_order: 2 },
-      { id: 'g3', kind: 'goal', code: 'D3', title: 'Wendbaar en voorspelbaar leveren', strategy: 'Sturen op outcomes en flow', measure: 'Predictability ≥ 80%', owner: 'Carla', color: 1, sort_order: 3 },
+      { id: 'g1', kind: 'goal', code: 'D1', title: 'Veilig en betrouwbaar datadelen', strategy: 'Security en privacy by design', measure: '0 kritieke bevindingen bij audit', owner: 'Anne', color: 4, sort_order: 1, parent_ref: 'e1' },
+      { id: 'g2', kind: 'goal', code: 'D2', title: 'Datagedreven en AI-native werken', strategy: 'Data als product, AI in het dagelijks werk', measure: '50% medewerkers gebruikt AI wekelijks', owner: 'Bas', color: 2, sort_order: 2, parent_ref: 'e2' },
+      { id: 'g3', kind: 'goal', code: 'D3', title: 'Wendbaar en voorspelbaar leveren', strategy: 'Sturen op outcomes en flow', measure: 'Predictability ≥ 80%', owner: 'Carla', color: 1, sort_order: 3, parent_ref: 'e3' },
       // Teams (tweede kolom)
       { id: 'tarc', kind: 'cio', code: 'ARC', title: 'Architectuur', owner: 'Daan', color: 3, sort_order: 1 },
       { id: 'tpri', kind: 'cio', code: 'PRI', title: 'Privacy', owner: 'Eva', color: 5, sort_order: 2 },

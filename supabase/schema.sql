@@ -9,6 +9,7 @@
 --   ogsm.kind = 'objective'  ambitie van het CIO Office (één rij, id = 'objective')
 --   ogsm.kind = 'goal'       CIO Office-doel, eerste kolom op het bord
 --   ogsm.kind = 'cio'        team, tweede kolom op het bord
+--   ogsm.kind = 'edsn'       EDSN-doel, bovenste laag van de cascadering; ogsm.parent_ref van een CIO Office-doel wijst ernaar
 --   outcomes.ogsm_ref        het CIO Office-doel van een outcome
 --   outcomes.cio_ref         het team van een outcome
 --   outcomes.pi              de PI van een outcome ('' = de huidige PI uit settings.pi_name)
@@ -29,12 +30,13 @@ create table if not exists public.settings (
 
 create table if not exists public.ogsm (
   id          text primary key,
-  kind        text not null default 'goal' check (kind in ('objective','goal','cio')),
+  kind        text not null default 'goal' check (kind in ('objective','goal','cio','edsn')),
   code        text not null default '',   -- bijv. D1 voor een doel, SEC voor een team
   title       text not null default '',
   strategy    text not null default '',
   measure     text not null default '',
   owner       text not null default '',
+  parent_ref  text not null default '',             -- CIO Office-doel: id van het EDSN-doel waar het aan bijdraagt
   color       integer not null default 1 check (color between 1 and 6),
   sort_order  double precision not null default 0,
   created_at  timestamptz not null default now(),
@@ -93,6 +95,8 @@ create table if not exists public.measures (
   owner       text not null default '',
   year        integer not null default extract(year from now())::int,
   "values"    jsonb not null default '{}'::jsonb,   -- {"2027-01": 12, "2027-02": 14, ...}
+  kr_refs     jsonb not null default '[]'::jsonb,   -- [{"o": outcome-id, "k": key-result-id}]: huidige maand automatisch uit deze key results
+  kr_mode     text not null default 'pct',           -- pct = gemiddeld % gerealiseerd, sum = som van de huidige waarden
   sort_order  double precision not null default 0,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),

@@ -6,7 +6,7 @@
 <title>CIO Office PI Outcome Board</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="styles.css?v=2026-12-08c">
+<link rel="stylesheet" href="styles.css?v=2026-12-08d">
 </head>
 <body>
 <div id="gate" hidden></div>
@@ -28,6 +28,7 @@
 
   <nav class="tabs" aria-label="Weergave">
     <button type="button" class="tab" data-view="board" aria-current="page">Outcome Board</button>
+    <button type="button" class="tab" data-view="cascade">Cascadering</button>
     <button type="button" class="tab" data-view="year">Jaaroverzicht</button>
     <button type="button" class="tab" data-view="measures">OGSM Measures</button>
     <button type="button" class="tab tab-report" data-view="report"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>Maandrapportage</button>
@@ -64,10 +65,11 @@
   </section>
 
   <footer class="legend" id="legend"></footer>
-  <p class="hint"><span class="ver">Versie 2026-12-08c</span> · Outcomes staan gegroepeerd per CIO Office-doel en team. Klik op een outcome om die uit te klappen. Een mijlpaal voeg je toe met de knop + Mijlpaal, of met ‘+ mijlpaal’ dat verschijnt als je met de muis over een rij gaat. Ga met de muis over een mijlpaal om zijn afhankelijkheden te zien.</p>
+  <p class="hint"><span class="ver">Versie 2026-12-08d</span> · Outcomes staan gegroepeerd per CIO Office-doel en team. Klik op een outcome om die uit te klappen. Een mijlpaal voeg je toe met de knop + Mijlpaal, of met ‘+ mijlpaal’ dat verschijnt als je met de muis over een rij gaat. Ga met de muis over een mijlpaal om zijn afhankelijkheden te zien.</p>
   </div>
 
   <div id="viewYear" class="view" hidden><div id="year"><div class="empty">Jaaroverzicht laden…</div></div></div>
+  <div id="viewCascade" class="view" hidden><div id="cascade"><div class="empty">Cascadering laden…</div></div></div>
   <div id="viewReport" class="view" hidden><div id="report"><div class="empty">Maandrapportage laden…</div></div></div>
   <div id="viewMeasures" class="view" hidden><div id="measures"><div class="empty">Measures laden…</div></div></div>
 </div>
@@ -79,8 +81,8 @@
 <div id="toastRoot" aria-live="polite"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="config.js?v=2026-12-08c"></script>
+<script src="config.js?v=2026-12-08d"></script>
 <script>if (/[?&]demo\b/.test(location.search) || !(window.LACE_CONFIG && window.LACE_CONFIG.supabaseUrl)) document.write('<script src="test/demo-data.js"><\/script>'); // zonder Supabase: altijd demo</script>
-<script src="app.js?v=2026-12-08c"></script>
+<script src="app.js?v=2026-12-08d"></script>
 </body>
 </html>
