@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CIO Office PI Outcome Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="styles.css?v=2026-12-08a">
+</head>
+<body>
+<div id="gate" hidden></div>
+
+<div class="wrap" id="app" hidden>
+  <header class="top">
+    <div>
+      <p class="eyebrow" id="eyebrow">PI-planning</p>
+      <h1>CIO Office PI Outcome Board</h1>
+    </div>
+    <div class="actions">
+      <span class="live" id="live" data-state="loading"><span class="dot" aria-hidden="true"></span><span id="liveText">Verbinden…</span></span>
+      <label class="who" for="myName">Je naam <input id="myName" type="text" autocomplete="name" placeholder="voor “bijgewerkt door”" style="height:36px;padding:0 8px;border:1px solid var(--line-strong);border-radius:6px;background:var(--surface);width:12em"></label>
+      <button class="btn" type="button" id="btnSettings">PI-instellingen</button>
+      <button class="btn" type="button" id="btnAddMs" disabled>+ Mijlpaal</button>
+      <button class="btn primary" type="button" id="btnAddOutcome" disabled>+ PI-outcome</button>
+    </div>
+  </header>
+
+  <nav class="tabs" aria-label="Weergave">
+    <button type="button" class="tab" data-view="board" aria-current="page">Outcome Board</button>
+    <button type="button" class="tab" data-view="planner">Planner</button>
+    <button type="button" class="tab" data-view="sync">Weekly sync</button>
+  </nav>
+
+  <div id="viewBoard" class="view">
+  <div class="exporthead" id="exportHead" aria-hidden="true"></div>
+  <div id="ogsmBanner" class="ogsmbanner"></div>
+  <div class="toolbar">
+    <div class="kpis" role="group" aria-label="Samenvatting">
+      <span class="kpi"><span class="k">Voortgang</span><span class="v num" id="tPct">0%</span><span class="minibar" role="progressbar" aria-label="Totale voortgang" aria-valuemin="0" aria-valuemax="100" id="tBar" aria-valuenow="0"><span class="fill" id="tFill" style="width:0%"></span></span></span>
+      <span class="kpi"><span class="k">Mijlpalen gehaald</span><span class="v num" id="tMs">0 / 0</span><span class="sr-only" id="tMsSub">nog niets gepland</span></span>
+      <span class="kpi"><span class="k">Predictability</span><span class="v num" id="tPred">–</span><span class="sr-only" id="tPredSub">Vul business value in bij de outcomes</span></span>
+      <span class="kpi"><span class="k">Risico of gemist</span><span class="v num" id="tRisk">0</span></span>
+      <span class="kpi"><span class="k">Nu</span><span class="v word" id="tNow">–</span><span class="sr-only" id="tNowSub"></span></span>
+    </div>
+    <div class="actions"><button class="btn rvbtn" type="button" id="btnReview" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M12 3v18M4 12h16"></path></svg>Review<span class="rvcount" id="rvCount" hidden>0</span></button>
+    <details class="export moremenu" id="moreMenu"><summary class="btn">Meer</summary>
+      <div class="exportpop">
+      <button class="btn ghost rvbtn" type="button" id="btnAbs" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>Vakanties</button>
+      <button class="btn ghost" type="button" id="btnQuality" aria-haspopup="dialog">Kwaliteit</button>
+      <button class="btn ghost" type="button" id="btnDeps" aria-pressed="true">Afhankelijkheden verbergen</button>
+      <button class="btn ghost" type="button" id="btnView" aria-pressed="false">Alles uitklappen</button>
+      </div>
+    </details>
+    <details class="export" id="exportMenu"><summary class="btn">Exporteren</summary>
+      <div class="exportpop"><button type="button" class="btn ghost" data-export="png">Afbeelding (PNG)</button><button type="button" class="btn ghost" data-export="pdf">PDF</button></div>
+    </details></div>
+  </div>
+  <section id="teams" class="teams" aria-label="Teams"></section>
+  <section id="parking" class="parking" aria-label="Parkeerplaats volgende PI"></section>
+  <section class="boardbox" aria-label="Planning per iteratie">
+    <div class="board" id="board"><div class="empty">Bord laden…</div></div>
+  </section>
+
+  <footer class="legend" id="legend"></footer>
+  <p class="hint"><span class="ver">Versie 2026-12-08a</span> · Outcomes staan gegroepeerd per CIO Office-doel en team. Klik op een outcome om die uit te klappen. Een mijlpaal voeg je toe met de knop + Mijlpaal, of met ‘+ mijlpaal’ dat verschijnt als je met de muis over een rij gaat. Ga met de muis over een mijlpaal om zijn afhankelijkheden te zien.</p>
+  </div>
+
+  <div id="viewPlanner" class="view" hidden><div id="planner"><div class="empty">Planner laden…</div></div></div>
+  <div id="viewSync" class="view" hidden><div id="sync"><div class="empty">Laden…</div></div></div>
+</div>
+
+<div id="rvRoot"></div>
+<div id="abRoot"></div>
+<div id="qcRoot"></div>
+<div id="drawerRoot"></div>
+<div id="toastRoot" aria-live="polite"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="config.js?v=2026-12-08a"></script>
+<script>if (/[?&]demo\b/.test(location.search)) document.write('<script src="test/demo-data.js"><\/script>');</script>
+<script src="app.js?v=2026-12-08a"></script>
+</body>
+</html>
