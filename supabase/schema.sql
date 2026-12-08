@@ -11,6 +11,8 @@
 --   ogsm.kind = 'cio'        team, tweede kolom op het bord
 --   outcomes.ogsm_ref        het CIO Office-doel van een outcome
 --   outcomes.cio_ref         het team van een outcome
+--   outcomes.pi              de PI van een outcome ('' = de huidige PI uit settings.pi_name)
+--   measures                 KPI's per CIO Office-doel (OGSM Measures), met een waarde per maand
 
 -- 1. Tabellen
 create table if not exists public.settings (
@@ -57,6 +59,7 @@ create table if not exists public.outcomes (
   cio_ref     text not null default '',             -- team ('' = nog geen team)
   checks      jsonb not null default '{}'::jsonb,   -- haalbaarheid: invloed, termijn, meetbaar, capaciteit, eerstestap
   parked      boolean not null default false,        -- true = op de parkeerplaats voor de volgende PI
+  pi          text not null default '',             -- naam van de PI ('' = huidige PI); oude PI's blijven zichtbaar in het jaaroverzicht
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now(),
   updated_by  text
@@ -80,23 +83,22 @@ create table if not exists public.milestones (
 );
 create index if not exists milestones_row_ref_idx on public.milestones (row_ref);
 
-create table if not exists public.tasks (
-  id             text primary key,
-  title          text not null default '',
-  outcome_ref    text not null default '',            -- outcome-id, '' = Run & overig
-  milestone_ref  text not null default '',            -- mijlpaal-id, '' = geen
-  owner          text not null default '',
-  status         text not null default 'todo' check (status in ('todo','doing','waiting','done')),
-  iter           integer check (iter between 0 and 9), -- kolomindex, null = geen iteratie
-  checklist      jsonb not null default '[]'::jsonb,  -- [{id, text, done}]
-  notes          text not null default '',
-  sort_order     double precision not null default 0,
-  created_at     timestamptz not null default now(),
-  updated_at     timestamptz not null default now(),
-  updated_by     text
+create table if not exists public.measures (
+  id          text primary key,
+  goal_ref    text not null default '',             -- id van het CIO Office-doel (ogsm, kind = 'goal')
+  title       text not null default '',             -- naam van de KPI
+  unit        text not null default '',
+  start       numeric,                              -- waarde begin van het jaar
+  target      numeric,                              -- doel eind van het jaar
+  owner       text not null default '',
+  year        integer not null default extract(year from now())::int,
+  "values"    jsonb not null default '{}'::jsonb,   -- {"2027-01": 12, "2027-02": 14, ...}
+  sort_order  double precision not null default 0,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  updated_by  text
 );
-create index if not exists tasks_outcome_ref_idx on public.tasks (outcome_ref);
-create index if not exists tasks_milestone_ref_idx on public.tasks (milestone_ref);
+create index if not exists measures_goal_ref_idx on public.measures (goal_ref);
 
 create table if not exists public.decisions (
   id           text primary key,
@@ -130,7 +132,7 @@ create index if not exists absences_dates_idx on public.absences (start_date, en
 do $$
 declare t text;
 begin
-  foreach t in array array['settings','ogsm','outcomes','milestones','tasks','decisions','absences'] loop
+  foreach t in array array['settings','ogsm','outcomes','milestones','measures','decisions','absences'] loop
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
     execute format('alter table public.%I enable row level security', t);

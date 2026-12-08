@@ -1,5 +1,5 @@
 /*
- * Snelle test van het bord, de planner en de weekly sync in demomodus (geen echte database).
+ * Snelle test van het bord, OGSM Measures, het jaaroverzicht en de lokale modus (geen echte database).
  *
  *   node test/smoke.js             # draait de checks
  *   node test/smoke.js --shot      # maakt ook test/screenshot.png
@@ -458,53 +458,6 @@ const shot = process.argv.includes('--shot');
     assert(await page.locator('#depLines path[data-from="m6"][data-to="m4"]').count() === 1, 'nieuwe lijn ontbreekt');
   });
 
-  await check('mijlpaal toont gekoppelde taken', async () => {
-    assert((await page.locator('button.callout[data-id="m2"] .ctasks').innerText()).includes('/2 taken'), 'geen taakteller op kaartje');
-  });
-
-  await check('planner: tab openen en taak toevoegen', async () => {
-    await page.click('.tab[data-view="planner"]');
-    await page.waitForSelector('#planner .pgrid');
-    const before = await page.locator('#planner .tcard').count();
-    await page.click('#planner [data-pact="add"]');
-    await page.fill('#t-title', 'Smoke-taak');
-    await page.waitForTimeout(600);
-    await page.click('.dhead [data-d="close"]');
-    assert(await page.locator('#planner .tcard').count() === before + 1, 'taak niet toegevoegd');
-  });
-
-  await check('planner: taak verslepen naar Klaar', async () => {
-    const card = await page.locator('#planner .tcard[data-id="t1"]').boundingBox();
-    const target = await page.locator('#planner [data-tdrop-outcome="o1"][data-tdrop-status="done"]').boundingBox();
-    await page.mouse.move(card.x + card.width / 2, card.y + 12);
-    await page.mouse.down();
-    await page.mouse.move(card.x + card.width / 2 + 20, card.y + 20, { steps: 3 });
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 10 });
-    await page.mouse.up();
-    await page.waitForTimeout(200);
-    assert(await page.locator('#planner [data-tdrop-outcome="o1"][data-tdrop-status="done"] .tcard[data-id="t1"]').count() === 1, 'taak niet verplaatst');
-  });
-
-  await check('planner: filter vastgelopen', async () => {
-    await page.click('#planner [data-pf="blocked"]');
-    const ids = await page.locator('#planner .tcard').evaluateAll((els) => els.map((e) => e.dataset.id));
-    assert(ids.includes('t2') && !ids.includes('t3'), 'filter klopt niet: ' + ids.join(','));
-    await page.click('#planner [data-pf="blocked"]');
-  });
-
-  await check('weekly sync: check-in en volgende outcome', async () => {
-    await page.click('.tab[data-view="sync"]');
-    await page.waitForSelector('#sync .sgrid');
-    await page.selectOption('#sync-ci-conf', '5');
-    await page.fill('#sync-ci-note', 'Sync-test');
-    await page.click('#sync [data-sact="checkin"]');
-    await page.waitForTimeout(100);
-    assert((await page.locator('#sync .okmsg').first().innerText()).includes('ingecheckt'), 'check-in niet verwerkt');
-    await page.click('#sync [data-sact="next"]');
-    assert((await page.locator('#sync .shead h2').innerText()).includes('Privacy by design'), 'niet naar volgende outcome');
-    await page.click('.tab[data-view="board"]');
-  });
-
   await check('teams: kaarten, filter en wachten op een ander team', async () => {
     await page.click('.tab[data-view="board"]').catch(() => {});
     assert(await page.locator('#teams .teamcard').count() === 10, 'niet 9 teams plus Alle teams');
@@ -514,21 +467,115 @@ const shot = process.argv.includes('--shot');
     assert(await page.locator('#teams .teamcard[data-team="tai"][aria-pressed="true"]').count() === 1, 'team niet geselecteerd');
     assert(await page.locator('#board [data-oid]').count() === 2, 'filter toont niet alleen de 2 outcomes van AI Hub');
     assert((await page.locator('button.callout[data-id="m16"] .cteam').innerText()).includes('ITF'), 'mijlpaal toont niet op welk team hij wacht');
-    await page.click('.tab[data-view="planner"]');
-    assert(!(await page.locator('#planner .plabel').allInnerTexts()).join('|').includes('Doelarchitectuur'), 'planner volgt het teamfilter niet');
+    await page.click('.tab[data-view="year"]');
+    assert(await page.locator('#year .yteam').count() === 1, 'jaaroverzicht volgt het teamfilter niet');
     await page.click('.tab[data-view="board"]');
     await page.click('#teams .teamcard[data-team="tai"]');
     assert(await page.locator('#board [data-oid]').count() === all, 'opnieuw klikken zet het filter niet uit');
   });
 
+  await check('geen Planner en Weekly sync meer', async () => {
+    assert(await page.locator('.tab[data-view="planner"], .tab[data-view="sync"]').count() === 0, 'tab Planner of Weekly sync staat er nog');
+    await page.click('button.callout[data-id="m4"]');
+    assert(!(await page.locator('.drawer').innerText()).includes('Taken'), 'mijlpaal-paneel toont nog taken');
+    await page.click('.dhead [data-d="close"]');
+  });
+
+  await check('OGSM Measures: KPI\'s per doel, per maand', async () => {
+    await page.click('.tab[data-view="measures"]');
+    await page.waitForSelector('#measures .mtable');
+    assert(await page.locator('#measures .mgoal').count() >= 3, 'doelen ontbreken');
+    assert(await page.locator('#measures tbody tr').count() === 7, 'niet zeven KPI\'s');
+    assert((await page.locator('#measures .mtable').first().locator('thead').innerText()).includes('dec'), 'maandkolommen ontbreken');
+    await page.click('#measures [data-mact="add"][data-goal="g3"]');
+    await page.keyboard.type('Teams met een outcome-review');
+    const row = page.locator('#measures .mgoal', { has: page.locator('[data-goal="g3"]') }).locator('tbody tr').last();
+    await page.waitForTimeout(500);
+    await row.locator('[data-mf="target"]').fill('9');
+    await row.locator('[data-month="0"]').fill('3');
+    await page.waitForTimeout(600);
+    assert(!(await row.locator('.mt-now').innerText()).includes('–'), 'nu-waarde niet bijgewerkt');
+    await page.click('.tab[data-view="board"]');
+    await page.click('.ogcell[data-og="g3"] [data-act="ogopen"]');
+    assert((await page.locator('.ogcell[data-og="g3"] .kpilist').innerText()).includes('Teams met een outcome-review'), 'KPI niet zichtbaar bij het doel op het bord');
+    assert(await page.locator('.ogcell[data-og="g3"] .kpidots .hdot').count() === 3, 'KPI-stippen bij het doel kloppen niet');
+    await page.click('.ogcell[data-og="g3"] [data-act="ogopen"]');
+  });
+
+  await check('jaaroverzicht: PI\'s, outcomes, mijlpalen en KPI\'s', async () => {
+    await page.click('.tab[data-view="year"]');
+    await page.waitForSelector('#year .ybox');
+    const pis = await page.locator('#year .ypi').allInnerTexts();
+    assert(pis.some((t) => t.includes('PI 26.5')) && pis.some((t) => t.includes('PI 26.4')), 'PI\'s ontbreken: ' + pis.join(' | '));
+    assert(await page.locator('#year .ypi.cur').count() === 1, 'huidige PI niet uitgelicht');
+    assert(await page.locator('#year .yteam .ogcode').count() === 9, 'niet 9 teamrijen');
+    assert(await page.locator('#year .ybar[data-id="q1"]').count() === 1, 'outcome van vorige PI ontbreekt');
+    assert(await page.locator('#year .ybar[data-id="o1"]').count() === 1, 'outcome van huidige PI ontbreekt');
+    assert(await page.locator('#year .ydia').count() >= 20, 'mijlpalen ontbreken');
+    assert(await page.locator('#year .ykpi').count() === 8, 'KPI-rijen ontbreken: ' + await page.locator('#year .ykpi').count());
+    assert(await page.locator('#year .ytoday').count() === 1, 'vandaag-lijn ontbreekt');
+    await page.click('#year .ybar[data-id="q1"]');
+    assert((await page.inputValue('#o-title')).includes('Phishing'), 'klik op outcome opent het zijpaneel niet');
+    await page.click('.dhead [data-d="close"]');
+    await page.click('#year [data-ynav="1"]');
+    assert((await page.locator('#year h2').innerText()).includes(String(new Date().getFullYear() + 1)), 'volgend jaar werkt niet');
+    await page.click('#year [data-ynav="-1"]');
+    await page.click('.tab[data-view="board"]');
+  });
+
+  await check('volgende PI starten', async () => {
+    await page.click('#btnSettings');
+    await page.click('[data-d="asknextpi"]');
+    await page.click('[data-d="nextpi"]');
+    await page.waitForTimeout(200);
+    assert((await page.locator('#eyebrow').innerText()).includes('27.1'), 'nieuwe PI-naam niet in de kop');
+    assert(await page.locator('#board [data-oid="p2"]').count() === 1, 'geparkeerd item niet op het bord in de nieuwe PI');
+    assert(await page.locator('#board [data-oid="o1"]').count() === 0, 'outcome van de vorige PI staat nog op het bord');
+    await page.click('.tab[data-view="year"]');
+    assert((await page.locator('#year .ybar[data-id="o1"]').getAttribute('title')).includes('PI 26.5'), 'outcome van de vorige PI niet onder PI 26.5 in het jaaroverzicht');
+    await page.click('.tab[data-view="board"]');
+  });
+
+  // Nieuwe pagina: de PDF-export van eerder laat een afdrukvenster open dat navigeren blokkeert
+  const page2 = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page2.setDefaultTimeout(8000);
+  page2.on('pageerror', (e) => errors.push(e.message));
+  await page2.route(/^https?:\/\//, (r) => r.abort());
+  await check('lokale modus zonder Supabase: wijzigingen blijven bewaard in de browser', async () => {
+    const page = page2;
+    const base = url.replace('?demo', '');
+    await page.goto(base);
+    await page.evaluate(() => localStorage.removeItem('cio-local-db-v1'));
+    await page.goto(base);
+    await page.waitForSelector('.row.compact', { timeout: 5000 });
+    assert(await page.locator('.demobar.local').count() === 1, 'geen melding lokale modus');
+    await page.click('button[data-act="edit"][data-id="o99"]');
+    await page.fill('#o-title', 'Lokaal bewaard');
+    await page.waitForTimeout(700);
+    await page.click('.dhead [data-d="close"]');
+    await page.reload();
+    await page.waitForSelector('.row.compact', { timeout: 5000 });
+    assert((await page.locator('[data-oid="o99"]').innerText()).includes('Lokaal bewaard'), 'wijziging niet bewaard na herladen');
+    await page.click('.demobar [data-local="empty"]');
+    await page.waitForSelector('#teams .teamcard', { timeout: 5000 });
+    assert(await page.locator('#board [data-oid]').count() === 0, 'leeg bord heeft nog outcomes');
+    assert(await page.locator('#teams .teamcard').count() === 10, 'leeg bord mist de teams');
+    await page.click('.demobar [data-local="demo"]');
+    await page.waitForSelector('.row.compact', { timeout: 5000 });
+    assert(!(await page.locator('#board').innerText()).includes('Lokaal bewaard'), 'voorbeelddata niet teruggezet');
+    await page.evaluate(() => localStorage.removeItem('cio-local-db-v1'));
+  });
+
   await check('geen JavaScript-fouten', async () => { assert(errors.length === 0, errors.join(' | ')); });
 
   if (shot) {
+    const page = page2;
+    await page.goto(url); await page.waitForSelector('.row.compact');
     await page.screenshot({ path: path.join(__dirname, 'screenshot.png'), fullPage: true });
-    await page.click('.tab[data-view="planner"]'); await page.waitForTimeout(100);
-    await page.screenshot({ path: path.join(__dirname, 'screenshot-planner.png'), fullPage: true });
-    await page.click('.tab[data-view="sync"]'); await page.click('#sync [data-sact="go"][data-i="0"]'); await page.waitForTimeout(100);
-    await page.screenshot({ path: path.join(__dirname, 'screenshot-sync.png'), fullPage: true });
+    await page.click('.tab[data-view="year"]'); await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(__dirname, 'screenshot-jaar.png'), fullPage: true });
+    await page.click('.tab[data-view="measures"]'); await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(__dirname, 'screenshot-measures.png'), fullPage: true });
   }
   await browser.close();
 
