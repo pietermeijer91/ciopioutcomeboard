@@ -42,7 +42,7 @@
   var VIEW_KEY = 'cio-pi-view-v1';
 
   /* Kolomnamen in de database <-> veldnamen in de app */
-  var KEYMAP = { startDate: 'start_date', endDate: 'end_date', order: 'sort_order', row: 'row_ref', createdAt: 'created_at', updatedAt: 'updated_at', updatedBy: 'updated_by', piStart: 'pi_start', iterationWeeks: 'iteration_weeks', piName: 'pi_name', contrib: 'contrib_ref', iterationCount: 'iteration_count', ipIteration: 'ip_iteration', bvPlanned: 'bv_planned', bvActual: 'bv_actual', outcome: 'outcome_ref', milestone: 'milestone_ref', dependsOn: 'depends_on', ogsmRef: 'ogsm_ref', ogsmExtra: 'ogsm_extra', cioRef: 'cio_ref', nextPiName: 'next_pi_name', goal: 'goal_ref' };
+  var KEYMAP = { startDate: 'start_date', endDate: 'end_date', order: 'sort_order', row: 'row_ref', createdAt: 'created_at', updatedAt: 'updated_at', updatedBy: 'updated_by', piStart: 'pi_start', iterationWeeks: 'iteration_weeks', piName: 'pi_name', contrib: 'contrib_ref', iterationCount: 'iteration_count', ipIteration: 'ip_iteration', bvPlanned: 'bv_planned', bvActual: 'bv_actual', outcome: 'outcome_ref', milestone: 'milestone_ref', dependsOn: 'depends_on', ogsmRef: 'ogsm_ref', ogsmExtra: 'ogsm_extra', cioRef: 'cio_ref', nextPiName: 'next_pi_name', goal: 'goal_ref', parentRef: 'parent_ref', krRefs: 'kr_refs', krMode: 'kr_mode' };
   var REVMAP = {}; Object.keys(KEYMAP).forEach(function (k) { REVMAP[KEYMAP[k]] = k; });
   function toRow(o) { var r = {}; Object.keys(o).forEach(function (k) { r[KEYMAP[k] || k] = o[k]; }); return r; }
   function fromRow(r) { var o = {}; Object.keys(r).forEach(function (k) { if (k !== 'id') o[REVMAP[k] || k] = r[k]; }); return o; }
@@ -268,7 +268,7 @@
     if (!S.ready) { el.innerHTML = '<div class="empty">Laden…</div>'; return; }
     if (S.measuresMissing) { el.innerHTML = '<div class="empty"><b>OGSM Measures is nog niet geactiveerd.</b> Voer in Supabase <code>supabase/migrations/001_measures_en_pi.sql</code> uit en herlaad de pagina.</div>'; return; }
     var goals = goalList(), y = S.year, ro = S.readOnly ? ' disabled' : '';
-    var sig = y + '|' + goals.map(function (g) { return g.id + ':' + measureList(g.id, y).map(function (m) { return m.id; }).join(','); }).join('|') + '|' + (S.readOnly ? 1 : 0) + '|' + (S.mDel || '');
+    var sig = y + '|' + goals.map(function (g) { return g.id + ':' + measureList(g.id, y).map(function (m) { return m.id; }).join(','); }).join('|') + '|' + (S.readOnly ? 1 : 0) + '|' + (S.mDel || '') + '|' + (S.mLink || '') + '|' + measureList(null, y).map(function (m) { return (m.krRefs || []).length + (m.krMode || ''); }).join(',');
     var nowY = new Date().getFullYear(), nowM = new Date().getMonth();
     if (S.mSig === sig && el.querySelector('.mtable')) {
       // Alleen waarden en berekende cellen bijwerken, zodat typen niet wordt onderbroken
@@ -283,6 +283,14 @@
     }
     S.mSig = sig;
     function calcCells(m) { var st = measureStats(m); return '<span class="mnow"><span class="num">' + esc(fmtNum(st.value, m.unit)) + '</span><span class="pill h-' + st.health + '" title="' + esc(st.value == null ? 'Nog geen meting' : st.pct + '% van start naar doel · verwacht ' + st.expected + '%') + '">' + HEALTH[st.health] + '</span></span>'; }
+    function linkRow(m, g) {
+      var refs = Array.isArray(m.krRefs) ? m.krRefs : [], outs = goalOutcomes(g.id);
+      function on(o, k) { return refs.some(function (r) { return r.o === o && r.k === k; }); }
+      return '<tr class="mlinkrow"><td colspan="20"><div class="mlink"><p class="note">Kies key results van outcomes onder dit doel. De waarde van de huidige maand wordt dan automatisch berekend; eerdere maanden blijven staan.</p>' +
+        '<label class="field mmode">Berekening<select data-mmode="' + esc(m.id) + '"' + (S.readOnly ? ' disabled' : '') + '>' + opt('pct', 'Gemiddeld % gerealiseerd (eenheid %)', m.krMode || 'pct') + opt('sum', 'Som van de huidige waarden', m.krMode || 'pct') + '</select></label>' +
+        (outs.length ? outs.map(function (o) { return '<fieldset class="mlo"><legend>' + esc(o.title || '(zonder titel)') + '</legend>' + ((o.krs || []).length ? (o.krs || []).map(function (k) { return '<label class="ck"><input type="checkbox" data-mlink="' + esc(m.id) + '" data-o="' + esc(o.id) + '" data-k="' + esc(k.id) + '"' + (on(o.id, k.id) ? ' checked' : '') + (S.readOnly ? ' disabled' : '') + '> ' + esc(k.text || 'Key result') + ' <span class="meta">' + esc(num(k.current) + (k.unit || '') + ' / ' + num(k.target) + (k.unit || '')) + '</span></label>'; }).join('') : '<p class="note">Geen key results.</p>') + '</fieldset>'; }).join('') : '<p class="note">Er hangen nog geen outcomes aan dit doel in de huidige PI.</p>') +
+        '</div></td></tr>';
+    }
     var obj = objective();
     var h = '<div class="vhead"><div><h2>OGSM Measures ' + y + '</h2><p class="sub">Per CIO Office-doel de KPI\'s. Vul elke maand de gemeten waarde in; de status vergelijkt die met een rechte lijn van start (januari) naar doel (december).</p></div>' + yearNav() + '</div>' +
       (obj ? '<p class="mobj"><span class="ogobj-l">Ambitie CIO Office</span> <b>' + esc(obj) + '</b></p>' : '');
@@ -293,11 +301,11 @@
         (ms.length ? '<div class="mscroll"><table class="mtable"><thead><tr><th class="mt-name">KPI</th><th>Eigenaar</th><th>Eenheid</th><th>Start</th><th>Doel</th>' +
           MONTHS.map(function (mn, i) { return '<th class="mt-m' + (y === nowY && i === nowM ? ' now' : '') + '">' + mn + '</th>'; }).join('') + '<th class="mt-now">Nu en status</th><th><span class="sr-only">Verwijderen</span></th></tr></thead><tbody>' +
           ms.map(function (m) {
-            var id = esc(m.id);
+            var id = esc(m.id), linked = (m.krRefs || []).length > 0;
             function inp(f, type, cls, label) { return '<input type="' + type + '" class="' + cls + '" aria-label="' + esc(label) + '" data-mid="' + id + '" data-mf="' + f + '" value="' + esc(m[f] == null ? '' : m[f]) + '"' + ro + '>'; }
             return '<tr><td class="mt-name">' + inp('title', 'text', 'mi-name', 'Naam KPI') + '</td><td>' + inp('owner', 'text', 'mi-own', 'Eigenaar') + '</td><td>' + inp('unit', 'text', 'mi-unit', 'Eenheid') + '</td><td>' + inp('start', 'number', 'mi-num', 'Startwaarde') + '</td><td>' + inp('target', 'number', 'mi-num', 'Doelwaarde') + '</td>' +
-              MONTHS.map(function (mn, i) { var v = (m.values || {})[mKey(y, i)]; return '<td class="mt-m' + (y === nowY && i === nowM ? ' now' : '') + '"><input type="number" class="mi-num" aria-label="' + esc((m.title || 'KPI') + ', ' + mn + ' ' + y) + '" data-mid="' + id + '" data-month="' + i + '" value="' + esc(v == null ? '' : v) + '"' + ro + '></td>'; }).join('') +
-              '<td class="mt-now" data-mcalc="' + id + '">' + calcCells(m) + '</td><td>' + (S.readOnly ? '' : (S.mDel === m.id ? '<button type="button" class="btn danger small" data-mact="del2" data-id="' + id + '">Zeker?</button>' : '<button type="button" class="x" data-mact="del" data-id="' + id + '" aria-label="KPI verwijderen">' + X_ICON + '</button>')) + '</td></tr>';
+              MONTHS.map(function (mn, i) { var v = (m.values || {})[mKey(y, i)], auto = linked && y === nowY && i === nowM; return '<td class="mt-m' + (y === nowY && i === nowM ? ' now' : '') + '"><input type="number" class="mi-num' + (auto ? ' auto' : '') + '" aria-label="' + esc((m.title || 'KPI') + ', ' + mn + ' ' + y) + '" data-mid="' + id + '" data-month="' + i + '" value="' + esc(v == null ? '' : v) + '"' + (auto ? ' disabled title="Automatisch uit de gekoppelde key results"' : ro) + '></td>'; }).join('') +
+              '<td class="mt-now" data-mcalc="' + id + '">' + calcCells(m) + '</td><td class="mt-act">' + '<button type="button" class="btn small mlinkbtn' + (linked ? ' on' : '') + '" data-mact="link" data-id="' + id + '" aria-expanded="' + (S.mLink === m.id) + '" title="KPI vullen uit key results">' + (linked ? 'KR ✓' : 'KR') + '</button>' + (S.readOnly ? '' : (S.mDel === m.id ? '<button type="button" class="btn danger small" data-mact="del2" data-id="' + id + '">Zeker?</button>' : '<button type="button" class="x" data-mact="del" data-id="' + id + '" aria-label="KPI verwijderen">' + X_ICON + '</button>')) + '</td></tr>' + (S.mLink === m.id ? linkRow(m, g) : '');
           }).join('') + '</tbody></table></div>' : '<p class="note">Nog geen KPI\'s voor dit doel in ' + y + '.</p>') +
         (S.readOnly ? '' : '<button type="button" class="btn ghost" data-mact="add" data-goal="' + esc(g.id) + '">+ KPI</button>') + '</section>';
     }).join('');
@@ -315,6 +323,18 @@
       queue('measures', el.dataset.mid, p);
     }
   });
+  $('measures').addEventListener('change', function (e) {
+    var el = e.target; if (S.readOnly || !S.ready) return;
+    if (el.dataset.mmode) { queue('measures', el.dataset.mmode, { krMode: el.value }, 0); S.mSig = null; renderAll(); return; }
+    if (el.dataset.mlink) {
+      var m = S.measures[el.dataset.mlink]; if (!m) return;
+      var refs = (Array.isArray(m.krRefs) ? m.krRefs : []).filter(function (r) { return !(r.o === el.dataset.o && r.k === el.dataset.k); });
+      if (el.checked) refs.push({ o: el.dataset.o, k: el.dataset.k });
+      var p = { krRefs: refs }; if (refs.length && !m.krMode) p.krMode = 'pct';
+      if (refs.length && (p.krMode || m.krMode) === 'pct' && !m.unit) { p.unit = '%'; if (m.start == null || m.start === '') p.start = 0; if (m.target == null || m.target === '') p.target = 100; }
+      queue('measures', el.dataset.mlink, p, 0); S.mSig = null; renderAll();
+    }
+  });
   $('measures').addEventListener('click', function (e) {
     var b = e.target.closest('[data-mact]'); if (!b || S.readOnly || !S.ready) return;
     var a = b.dataset.mact;
@@ -323,7 +343,8 @@
       insert('measures', id, Object.assign({ goal: b.dataset.goal, title: '', unit: '', start: 0, target: null, owner: '', year: S.year, values: {}, order: n + 1, createdAt: new Date().toISOString() }, meta()));
       S.mSig = null; renderAll();
       var f = $('measures').querySelector('[data-mid="' + id + '"][data-mf="title"]'); if (f) f.focus();
-    } else if (a === 'del') { S.mDel = b.dataset.id; S.mSig = null; renderMeasures(); }
+    } else if (a === 'link') { S.mLink = S.mLink === b.dataset.id ? null : b.dataset.id; S.mSig = null; renderMeasures(); }
+    else if (a === 'del') { S.mDel = b.dataset.id; S.mSig = null; renderMeasures(); }
     else if (a === 'del2') {
       var did = b.dataset.id; delete pending['measures/' + did]; delete S.measures[did]; S.mDel = null;
       track(S.sb.from('measures').delete().eq('id', did)); S.mSig = null; renderAll(); toast('KPI verwijderd.');
@@ -532,7 +553,7 @@
       var gOuts = rel.filter(function (x) { return g.id === '_none' ? !x.o.ogsmRef || !S.ogsm[x.o.ogsmRef] : x.o.ogsmRef === g.id || (x.o.ogsmExtra || []).indexOf(g.id) >= 0; });
       var kpis = g.id === '_none' ? [] : measureList(g.id, ym.y);
       if (g.id === '_none' && !gOuts.length) return;
-      h += '<section class="rgoal ogc-' + (g.id === '_none' ? 'none' : ogColor(g)) + '"><header class="mghead"><span class="ogcode">' + esc(g.code || 'Doel') + '</span><div><h3>' + esc(g.title || '') + '</h3>' + (g.strategy ? '<p class="meta">Strategie: ' + esc(g.strategy) + '</p>' : '') + '</div>' + (g.owner ? ownerChip(g) : '') + '</header>';
+      h += '<section class="rgoal ogc-' + (g.id === '_none' ? 'none' : ogColor(g)) + '"><header class="mghead"><span class="ogcode">' + esc(g.code || 'Doel') + '</span><div><h3>' + esc(g.title || '') + '</h3>' + (g.strategy ? '<p class="meta">Strategie: ' + esc(g.strategy) + '</p>' : '') + '</div>' + (g.owner ? ownerChip(g) : '') + '</header>' + (g.id !== '_none' ? '<div class="rprog">' + (parentOf(g) ? '<span class="meta">Draagt bij aan EDSN-doel <b>' + esc((parentOf(g).code ? parentOf(g).code + ' · ' : '') + (parentOf(g).title || '')) + '</b></span>' : '') + progLine(goalProgress(g.id)) + '</div>' : '');
       if (kpis.length) {
         h += '<table class="rkpi"><thead><tr><th>KPI</th><th class="r">' + esc(MONTHS_LONG[ym.i]) + '</th><th class="r">t.o.v. vorige maand</th><th class="r">Doel ' + ym.y + '</th><th>Status</th></tr></thead><tbody>' + kpis.map(function (m) {
           var st = measureAt(m, S.repMonth), d = st.value != null && st.prev != null ? st.value - st.prev : null, t = num(m.target), s = num(m.start);
@@ -578,8 +599,136 @@
     }
   });
 
+
+  /* ---------- Cascadering: EDSN-doel → CIO Office-doel → team → outcome ---------- */
+  // EDSN-doelen zijn rijen in ogsm met kind 'edsn'. Een CIO Office-doel wijst er met parentRef naar.
+  // Doelvoortgang = gemiddelde van de KPI-voortgang (OGSM Measures) en de voortgang van de gekoppelde outcomes van de huidige PI.
+  function parentOf(g) { var p = g && g.parentRef && S.ogsm[g.parentRef]; return p && p.kind === 'edsn' ? Object.assign({ id: g.parentRef }, p) : null; }
+  function healthOf(pct, exp) { if (pct >= 100) return 'done'; if (pct === 0 && exp === 0) return 'planned'; if (pct >= exp - 10) return 'ok'; if (pct >= exp - 25) return 'watch'; return 'behind'; }
+  function avgOf(a) { return a.length ? Math.round(a.reduce(function (x, y) { return x + y; }, 0) / a.length) : null; }
+  function goalOutcomes(gid) { return boardOutcomes().filter(function (o) { return o.ogsmRef === gid || (Array.isArray(o.ogsmExtra) && o.ogsmExtra.indexOf(gid) >= 0); }); }
+  function goalProgress(gid) {
+    var T = timeInfo(), ms = msList();
+    var ks = measureList(gid, S.year).map(measureStats).filter(function (s) { return s.value != null; });
+    var os = goalOutcomes(gid).map(function (o) { return outcomeStats(o, T, ms); });
+    var kp = avgOf(ks.map(function (s) { return s.pct; })), ke = avgOf(ks.map(function (s) { return s.expected; }));
+    var op = avgOf(os.map(function (s) { return s.pct; })), oe = avgOf(os.map(function (s) { return s.expected; }));
+    var parts = [kp, op].filter(function (x) { return x != null; }), exps = [ke, oe].filter(function (x) { return x != null; });
+    var pct = parts.length ? avgOf(parts) : 0, exp = exps.length ? avgOf(exps) : 0;
+    return { pct: pct, expected: exp, kpct: kp, opct: op, nK: ks.length, nO: os.length, health: parts.length ? healthOf(pct, exp) : 'planned' };
+  }
+  function edsnProgress(eid) {
+    var kids = goalList().filter(function (g) { return g.parentRef === eid; }).map(function (g) { return goalProgress(g.id); }).filter(function (p) { return p.nK || p.nO; });
+    var pct = avgOf(kids.map(function (p) { return p.pct; })), exp = avgOf(kids.map(function (p) { return p.expected; }));
+    return { pct: pct || 0, expected: exp || 0, n: kids.length, health: kids.length ? healthOf(pct, exp) : 'planned' };
+  }
+  function progLine(p) {
+    var parts = [];
+    if (p.kpct != null) parts.push('KPI\'s ' + p.kpct + '%');
+    if (p.opct != null) parts.push('outcomes ' + p.opct + '%');
+    return '<span class="gprog"><span class="pill h-' + p.health + '">' + HEALTH[p.health] + '</span><b class="num">' + p.pct + '%</b>' + (parts.length ? '<span class="meta">' + parts.join(' · ') + '</span>' : '<span class="meta">nog geen KPI\'s of outcomes</span>') + '</span>' +
+      '<div class="ogbar" role="progressbar" aria-label="Doelvoortgang" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p.pct + '"><span style="width:' + p.pct + '%"></span></div>';
+  }
+
+  /* KPI's gevuld uit key results: measure.krRefs = [{o, k}], krMode 'pct' (gemiddeld % gerealiseerd) of 'sum' (som van de huidige waarden) */
+  function krOf(ref) { var o = S.outcomes[ref.o]; if (!o) return null; var k = (o.krs || []).filter(function (x) { return x.id === ref.k; })[0]; return k ? { o: o, k: k } : null; }
+  function measureFromKrs(m) {
+    var refs = (Array.isArray(m.krRefs) ? m.krRefs : []).map(krOf).filter(Boolean); if (!refs.length) return null;
+    if (m.krMode === 'sum') return Math.round(refs.reduce(function (a, r) { return a + num(r.k.current); }, 0) * 100) / 100;
+    return avgOf(refs.map(function (r) { return krPct(r.k); }));
+  }
+  function nowKey() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  // Zet de waarde van de huidige maand gelijk aan de gekoppelde key results; eerdere maanden blijven staan als historie
+  function syncKrMeasures() {
+    if (S.readOnly || !S.ready || S.measuresMissing) return;
+    var y = new Date().getFullYear(), key = nowKey();
+    measureList(null, null).forEach(function (m) {
+      if (num(m.year || y) !== y) return;
+      var v = measureFromKrs(m); if (v == null) return;
+      var cur = (m.values || {})[key];
+      if (cur == null || Number(cur) !== v) { var vals = Object.assign({}, m.values || {}); vals[key] = v; queue('measures', m.id, { values: vals }, 800); }
+    });
+  }
+
+  /* Bord: band per EDSN-doel boven de CIO Office-doelen die eraan bijdragen */
+  function edsnBand(e) {
+    if (!e) return '<div class="edsnband none"><span class="ogcode">EDSN</span><b>Nog niet gekoppeld aan een EDSN-doel</b></div>';
+    var p = edsnProgress(e.id);
+    return '<div class="edsnband ogc-' + ogColor(e) + '" data-edsn="' + esc(e.id) + '"><span class="ogcode">' + esc(e.code || 'EDSN') + '</span><span class="eb-l">EDSN-doel</span><button type="button" class="eb-t" data-act="editgoal" data-id="' + esc(e.id) + '">' + esc(e.title || '(zonder titel)') + '</button>' +
+      (p.n ? '<span class="pill h-' + p.health + '">' + HEALTH[p.health] + '</span><b class="num">' + p.pct + '%</b>' : '') + ownerChip(e) + '</div>';
+  }
+
+  /* Tab Cascadering: boom van links naar rechts */
+  function renderCascade() {
+    var el = $('cascade'); if (!el) return;
+    if (!S.ready) { el.innerHTML = '<div class="empty">Laden…</div>'; return; }
+    var T = timeInfo(), ms = msList(), outs = sortedOutcomes(), edsn = goalList('edsn'), goals = goalList(), teams = goalList('cio');
+    function node(cls, code, label, title, extra, act, id) {
+      var inner = '<span class="cn-top">' + (code ? '<span class="ogcode">' + esc(code) + '</span>' : '') + '<span class="cn-l">' + label + '</span></span><span class="cn-t">' + esc(title || '(zonder titel)') + '</span>' + (extra || '');
+      return act ? '<button type="button" class="cnode ' + cls + '" data-cact="' + act + '" data-id="' + esc(id) + '">' + inner + '</button>' : '<div class="cnode ' + cls + '">' + inner + '</div>';
+    }
+    function bar(pct, health, txt) { return '<span class="cn-p"><span class="pill h-' + health + '">' + HEALTH[health] + '</span><b class="num">' + pct + '%</b>' + (txt ? '<span class="meta">' + txt + '</span>' : '') + '</span><span class="cn-bar"><span class="f-' + health + '" style="width:' + pct + '%"></span></span>'; }
+    function goalBranch(g) {
+      var p = goalProgress(g.id), gOuts = outs.filter(function (o) { return o.ogsmRef === g.id || (o.ogsmExtra || []).indexOf(g.id) >= 0; });
+      var tids = teams.filter(function (t) { return gOuts.some(function (o) { return o.cioRef === t.id; }); });
+      var noTeam = gOuts.filter(function (o) { return !o.cioRef || !S.ogsm[o.cioRef]; });
+      var kpis = measureList(g.id, S.year);
+      var kids = tids.map(function (t) {
+        var tOuts = gOuts.filter(function (o) { return o.cioRef === t.id; }), sts = tOuts.map(function (o) { return outcomeStats(o, T, ms); });
+        var tp = avgOf(sts.map(function (s) { return s.pct; })) || 0, te = avgOf(sts.map(function (s) { return s.expected; })) || 0;
+        return '<div class="citem"><div class="cpair">' + node('team ogc-' + ogColor(t), t.code, 'Team', t.title, bar(tp, healthOf(tp, te), tOuts.length + (tOuts.length === 1 ? ' outcome' : ' outcomes'))) +
+          '<div class="cch">' + tOuts.map(function (o, i) { var st = sts[i]; return '<div class="citem">' + node('out', '', 'PI-outcome', o.title, bar(st.pct, st.health, o.commitment === 'stretch' ? 'stretch' : ''), 'o', o.id) + '</div>'; }).join('') + '</div></div></div>';
+      });
+      if (noTeam.length) kids.push('<div class="citem"><div class="cpair">' + node('team ogc-none', '–', 'Team', 'Zonder team', '') + '<div class="cch">' + noTeam.map(function (o) { var st = outcomeStats(o, T, ms); return '<div class="citem">' + node('out', '', 'PI-outcome', o.title, bar(st.pct, st.health), 'o', o.id) + '</div>'; }).join('') + '</div></div></div>');
+      var kpiTxt = kpis.length ? '<span class="cn-k">' + kpis.map(function (m) { var s = measureStats(m); return '<span title="' + esc((m.title || 'KPI') + ': ' + fmtNum(s.value, m.unit) + ' / doel ' + fmtNum(m.target == null || m.target === '' ? null : num(m.target), m.unit)) + '"><span class="hdot f-' + s.health + '"></span>' + esc(m.title || 'KPI') + '</span>'; }).join('') + '</span>' : '';
+      return '<div class="citem"><div class="cpair">' + node('goal ogc-' + ogColor(g), g.code, 'CIO Office-doel', g.title, bar(p.pct, p.health, [p.kpct != null ? 'KPI\'s ' + p.kpct + '%' : '', p.opct != null ? 'outcomes ' + p.opct + '%' : ''].filter(Boolean).join(' · ')) + kpiTxt, 'g', g.id) +
+        '<div class="cch">' + (kids.join('') || '<div class="citem"><span class="cempty">Nog geen outcomes in deze PI</span></div>') + '</div></div></div>';
+    }
+    var h = '<div class="vhead"><div><h2>Cascadering</h2><p class="sub">Van EDSN-doel via CIO Office-doel en team naar de PI-outcomes. De voortgang van een CIO Office-doel is het gemiddelde van zijn KPI\'s en zijn outcomes; die van een EDSN-doel het gemiddelde van zijn CIO Office-doelen. Klik op een doel of outcome om hem aan te passen.' + (S.team && S.ogsm[S.team] ? ' Gefilterd op ' + esc(S.ogsm[S.team].title) + '.' : '') + '</p></div>' + yearNav() + '</div>';
+    var obj = objective(); if (obj) h += '<p class="mobj"><span class="ogobj-l">Ambitie CIO Office</span> <b>' + esc(obj) + '</b></p>';
+    if (!goals.length) h += '<div class="empty"><b>Nog geen CIO Office-doelen.</b> Vul ze in via PI-instellingen › OGSM.</div>';
+    h += '<div class="ctree">';
+    edsn.forEach(function (e) {
+      var gs = goals.filter(function (g) { return g.parentRef === e.id; }), p = edsnProgress(e.id);
+      h += '<div class="citem root"><div class="cpair">' + node('edsn ogc-' + ogColor(e), e.code, 'EDSN-doel', e.title, (p.n ? bar(p.pct, p.health) : '<span class="meta">Nog geen CIO Office-doelen met voortgang</span>'), 'g', e.id) +
+        '<div class="cch">' + (gs.map(goalBranch).join('') || '<div class="citem"><span class="cempty">Nog geen CIO Office-doelen gekoppeld</span></div>') + '</div></div></div>';
+    });
+    var loose = goals.filter(function (g) { return !parentOf(g); });
+    if (loose.length) h += '<div class="citem root"><div class="cpair">' + node('edsn ogc-none', 'EDSN', 'EDSN-doel', 'Nog niet gekoppeld aan een EDSN-doel', '<span class="meta">Kies het EDSN-doel bij het CIO Office-doel</span>') + '<div class="cch">' + loose.map(goalBranch).join('') + '</div></div></div>';
+    h += '</div>';
+    el.innerHTML = h;
+  }
+  $('cascade').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-cact]'); if (!b) return;
+    openDrawer({ kind: b.dataset.cact === 'o' ? 'o' : 'g', id: b.dataset.id });
+  });
+
+  /* Zijpaneel van een doel (CIO Office-doel of EDSN-doel) */
+  function goalDrawerBody(g, ro) {
+    var id = esc(g.id), isE = g.kind === 'edsn';
+    var b = '<div class="two"><label class="field">Code<input type="text" data-g="' + id + '" data-gf="code" value="' + esc(g.code || '') + '"' + ro + '></label>' +
+      '<label class="field">Kleur<select data-g="' + id + '" data-gf="color"' + ro + '>' + Object.keys(OG_COLORS).map(function (k) { return opt(k, OG_COLORS[k], ogColor(g)); }).join('') + '</select></label></div>' +
+      '<label class="field">' + (isE ? 'EDSN-doel' : 'CIO Office-doel') + '<input id="g-title" type="text" data-g="' + id + '" data-gf="title" value="' + esc(g.title || '') + '"' + ro + '></label>' +
+      '<label class="field">Strategie<input type="text" data-g="' + id + '" data-gf="strategy" value="' + esc(g.strategy || '') + '" placeholder="Hoe gaan we dit bereiken?"' + ro + '></label>' +
+      '<label class="field">Eigenaar<input type="text" data-g="' + id + '" data-gf="owner" value="' + esc(g.owner || '') + '" placeholder="Wie trekt dit?"' + ro + '></label>';
+    if (!isE) b += '<label class="field">Draagt bij aan EDSN-doel<select data-g="' + id + '" data-gf="parentRef"' + ro + '>' + opt('', goalList('edsn').length ? 'Nog niet gekoppeld' : 'Nog geen EDSN-doelen (PI-instellingen › OGSM)', g.parentRef || '') + goalList('edsn').map(function (e) { return opt(e.id, (e.code ? e.code + ' · ' : '') + (e.title || ''), g.parentRef || ''); }).join('') + '</select></label>';
+    b += '<div class="sec" id="gSummary">' + goalSummary(g) + '</div>';
+    return b;
+  }
+  function goalSummary(g) {
+    if (g.kind === 'edsn') {
+      var kids = goalList().filter(function (x) { return x.parentRef === g.id; });
+      return '<h3>CIO Office-doelen die bijdragen</h3>' + (kids.length ? '<ul class="glist">' + kids.map(function (k) { var p = goalProgress(k.id); return '<li><span class="ogtag ogc-' + ogColor(k) + '">' + esc(k.code || '') + '</span><span>' + esc(k.title || '') + '</span><span class="pill h-' + p.health + '">' + p.pct + '%</span></li>'; }).join('') + '</ul>' : '<p class="note">Nog geen. Kies dit EDSN-doel bij een CIO Office-doel.</p>');
+    }
+    var p = goalProgress(g.id), kp = measureList(g.id, S.year), outs = goalOutcomes(g.id), T = timeInfo(), ms = msList();
+    return '<h3>Doelvoortgang</h3>' + progLine(p) +
+      '<h3>KPI\'s ' + S.year + '</h3>' + (kp.length ? '<ul class="glist">' + kp.map(function (m) { var s = measureStats(m); return '<li><span class="hdot f-' + s.health + '"></span><span>' + esc(m.title || 'KPI') + ((m.krRefs || []).length ? ' <span class="tag">uit key results</span>' : '') + '</span><span class="num">' + esc(fmtNum(s.value, m.unit)) + ' / ' + esc(fmtNum(m.target == null || m.target === '' ? null : num(m.target), m.unit)) + '</span></li>'; }).join('') + '</ul>' : '<p class="note">Nog geen KPI\'s.</p>') +
+      '<button type="button" class="btn ghost" data-d="gotomeasures" style="align-self:flex-start">KPI\'s bewerken in OGSM Measures</button>' +
+      '<h3>Outcomes in deze PI</h3>' + (outs.length ? '<ul class="glist">' + outs.map(function (o) { var s = outcomeStats(o, T, ms), t = S.ogsm[o.cioRef]; return '<li>' + (t ? '<span class="ogtag ogc-' + ogColor(t) + '">' + esc(t.code || '') + '</span>' : '<span></span>') + '<span>' + esc(o.title || '') + '</span><span class="pill h-' + s.health + '">' + s.pct + '%</span></li>'; }).join('') + '</ul>' : '<p class="note">Nog geen outcomes gekoppeld.</p>');
+  }
+
   /* ---------- weergave ---------- */
-  function renderAll() { renderHeader(); renderTeams(); renderViews(); setLive(); syncDrawer(); renderReview(); renderQuality(); renderAbsPanel(); }
+  function renderAll() { syncKrMeasures(); renderHeader(); renderTeams(); renderViews(); setLive(); syncDrawer(); renderReview(); renderQuality(); renderAbsPanel(); }
 
   function renderHeader() {
     var T = timeInfo();
@@ -813,15 +962,17 @@
       return h;
     }
 
-    ogsmGroups(outs).forEach(function (g) {
+    var groups = ogsmGroups(outs), hasE = goalList('edsn').length > 0, lastE = null;
+    if (hasE) groups.sort(function (x, y) { function ord(gr) { var p = gr.goal ? parentOf(gr.goal) : null; return p ? num(p.order) : (gr.goal ? 1e6 : 2e6); } return ord(x) - ord(y); });
+    groups.forEach(function (g) {
+      if (hasE) { var pe = g.goal ? parentOf(g.goal) : null, pk = pe ? pe.id : '_'; if (pk !== lastE) { h += edsnBand(pe); lastE = pk; } }
       var stats = g.outs.map(function (o) { return outcomeStats(o, T, ms).pct; });
       var avg = stats.length ? Math.round(stats.reduce(function (a2, b2) { return a2 + b2; }, 0) / stats.length) : 0;
       var left = g.goal
-        ? '<div class="ogcell ogc-' + ogColor(g.goal) + '" data-og="' + esc(g.goal.id) + '"><div class="oghead"><span class="ogcode">' + esc(g.goal.code || 'Doel') + '</span>' + ownerChip(g.goal) + '</div>' + ogTitle(g.goal.id, g.goal.title) + goalKpiDots(g.goal.id) + (ogOpen(g.goal.id) ? '<div class="ogmore">' +
+        ? '<div class="ogcell ogc-' + ogColor(g.goal) + '" data-og="' + esc(g.goal.id) + '"><div class="oghead"><span class="ogcode">' + esc(g.goal.code || 'Doel') + '</span>' + ownerChip(g.goal) + (S.readOnly ? '' : '<button type="button" class="mini gedit" data-act="editgoal" data-id="' + esc(g.goal.id) + '" aria-label="Doel aanpassen" title="Doel aanpassen">✎</button>') + '</div>' + ogTitle(g.goal.id, g.goal.title) + goalKpiDots(g.goal.id) + '<div class="gprogwrap">' + progLine(goalProgress(g.goal.id)) + '</div>' + (ogOpen(g.goal.id) ? '<div class="ogmore">' +
           (g.goal.strategy ? '<span class="ogsub"><i>Strategie</i>' + esc(g.goal.strategy) + '</span>' : '') +
           goalKpiList(g.goal.id) +
-          '<span class="ogstat">' + g.outs.length + (g.outs.length === 1 ? ' outcome' : ' outcomes') + ' · ' + avg + '%</span>' +
-          '<div class="ogbar" role="progressbar" aria-label="Voortgang doel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + avg + '"><span style="width:' + avg + '%"></span></div></div>' : '') + '</div>'
+          '<span class="ogstat">' + g.outs.length + (g.outs.length === 1 ? ' outcome' : ' outcomes') + ' · ' + avg + '% gerealiseerd</span></div>' : '') + '</div>'
         : '<div class="ogcell ogc-none" data-og="_none"><b>Nog niet gekoppeld</b></div>';
       var subs = cioGroups(g.outs).map(function (c) {
         var cl = c.cio
@@ -956,6 +1107,7 @@
       if (/decisions/.test(e.message || '')) { toast('Het Management Review-bord is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/owner/.test(e.message || '') && /outcomes/.test(e.message || '')) { toast('Eigenaar bij outcomes is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/owner/.test(e.message || '') && /ogsm/.test(e.message || '')) { toast('Eigenaar bij doelen is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
+      if (/parent_ref|kr_refs|kr_mode|ogsm_kind_check/.test(e.message || '')) { toast('De cascadering is nog niet geactiveerd. Voer supabase/migrations/002_cascadering.sql uit in Supabase.'); return; }
       if (/measures|goal_ref/.test(e.message || '') || (/\bpi\b/.test(e.message || '') && /outcomes/.test(e.message || ''))) { toast('OGSM Measures en het jaaroverzicht zijn nog niet geactiveerd. Voer supabase/migrations/001_measures_en_pi.sql uit in Supabase.'); return; }
       if (/cio_ref|ogsm_kind_check/.test(e.message || '')) { toast('De CIO Office-kolom is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
       if (/ogsm/.test(e.message || '')) { toast('OGSM is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.'); return; }
@@ -1092,6 +1244,7 @@
     var a = b.dataset.act, id = b.dataset.id;
     if (a === 'ms') { var mm = S.milestones[id]; if (mm && mm.row !== 'art' && !S.expandAll) setFocus(mm.row); openDrawer({ kind: 'm', id: id }); }
     else if (a === 'edit') openDrawer({ kind: 'o', id: id });
+    else if (a === 'editgoal') openDrawer({ kind: 'g', id: id });
     else if (a === 'addoutcome' && S.ready && !S.readOnly) addOutcome();
     else if (a === 'addmsout' && S.ready && !S.readOnly) addMsQuick(id);
     else if (a === 'checkin') { openDrawer({ kind: 'o', id: id }); var cf = $('ci-conf'); if (cf) { cf.scrollIntoView({ block: 'center' }); cf.focus(); } }
@@ -1574,25 +1727,27 @@
     if (sel2 && sel2 !== document.activeElement) sel2.innerHTML = depOptions(m);
   }
   var OG_COLORS = { 1: 'Groen', 2: 'Paars', 3: 'Koraal', 4: 'Blauw', 5: 'Roze', 6: 'Oker' };
-  function renderOgList(force) { renderGoalEditor('goal', 'ogList', force); renderGoalEditor('cio', 'cioList', force); }
+  function renderOgList(force) { renderGoalEditor('edsn', 'edsnList', force); renderGoalEditor('goal', 'ogList', force); renderGoalEditor('cio', 'cioList', force); }
   function renderGoalEditor(kind, listId, force) {
     var el = $(listId); if (!el) return;
     var goals = goalList(kind), ro = S.readOnly ? ' disabled' : '', isCio = kind === 'cio';
-    if (!force && el.dataset.sig === sig(goals)) {
+    var gsig = sig(goals) + (kind === 'goal' ? '#' + goalList('edsn').map(function (e) { return e.id + ':' + (e.code || '') + (e.title || ''); }).join('|') : '');
+    if (!force && el.dataset.sig === gsig) {
       el.querySelectorAll('[data-g]').forEach(function (inp) { if (inp === document.activeElement) return; var g = S.ogsm[inp.dataset.g]; if (!g) return; var v = g[inp.dataset.gf]; v = v == null ? '' : v; if (String(inp.value) !== String(v)) inp.value = v; });
       return;
     }
     var a = document.activeElement, keep = a && a.dataset && a.dataset.g ? [a.dataset.g, a.dataset.gf] : null;
-    el.dataset.sig = sig(goals);
+    el.dataset.sig = gsig;
     el.innerHTML = goals.map(function (g) {
       var id = esc(g.id);
       return '<div class="ogedit ogc-' + ogColor(g) + '"><div class="ogedit-top">' +
         '<input type="text" class="code" aria-label="Code" placeholder="' + (isCio ? 'C1' : 'G1') + '" data-g="' + id + '" data-gf="code" value="' + esc(g.code || '') + '"' + ro + '>' +
-        '<input type="text" aria-label="Doel" placeholder="' + (isCio ? 'Naam van het team' : 'Doel van het CIO Office') + '" data-g="' + id + '" data-gf="title" value="' + esc(g.title || '') + '"' + ro + '>' +
+        '<input type="text" aria-label="Doel" placeholder="' + (isCio ? 'Naam van het team' : kind === 'edsn' ? 'Doel van EDSN' : 'Doel van het CIO Office') + '" data-g="' + id + '" data-gf="title" value="' + esc(g.title || '') + '"' + ro + '>' +
         '<select aria-label="Kleur" data-g="' + id + '" data-gf="color"' + ro + '>' + Object.keys(OG_COLORS).map(function (k) { return opt(k, OG_COLORS[k], ogColor(g)); }).join('') + '</select>' +
         (S.readOnly ? '' : '<span data-delzone="' + id + '"><button type="button" class="x" aria-label="Doel verwijderen" data-d="delgoal" data-id="' + id + '">' + X_ICON + '</button></span>') + '</div>' +
         (isCio ? '' : '<input type="text" aria-label="Strategie" placeholder="Strategie (S)" data-g="' + id + '" data-gf="strategy" value="' + esc(g.strategy || '') + '"' + ro + '>') +
         (isCio ? '<input type="text" aria-label="Toelichting" placeholder="Toelichting (optioneel)" data-g="' + id + '" data-gf="measure" value="' + esc(g.measure || '') + '"' + ro + '>' : '') +
+        (kind === 'goal' ? '<select aria-label="Draagt bij aan EDSN-doel" data-g="' + id + '" data-gf="parentRef"' + ro + '>' + opt('', 'Draagt bij aan EDSN-doel…', g.parentRef || '') + goalList('edsn').map(function (e) { return opt(e.id, (e.code ? e.code + ' · ' : '') + (e.title || ''), g.parentRef || ''); }).join('') + '</select>' : '') +
         '<input type="text" aria-label="Eigenaar" placeholder="Eigenaar (wie trekt dit?)" data-g="' + id + '" data-gf="owner" value="' + esc(g.owner || '') + '"' + ro + '></div>';
     }).join('') || '<p class="note">Nog geen doelen.</p>';
     if (keep) { var n = el.querySelector('[data-g="' + keep[0] + '"][data-gf="' + keep[1] + '"]'); if (n) n.focus(); }
@@ -1660,6 +1815,10 @@
         ? '<button class="btn primary" type="button" data-d="unpark">Naar PI-outcomes</button>'
         : '<button class="btn" type="button" data-d="up">↑ Omhoog</button><button class="btn" type="button" data-d="down">↓ Omlaag</button><button class="btn" type="button" data-d="park">Parkeren voor PI ' + esc(nextPi()) + '</button>') +
         '<span style="flex:1"></span><span id="delZone"><button class="btn danger" type="button" data-d="askdel">Verwijderen</button></span>';
+    } else if (sel.kind === 'g') {
+      var gg = S.ogsm[sel.id]; if (!gg) { closeDrawer(); return; }
+      title = gg.kind === 'edsn' ? 'EDSN-doel' : 'CIO Office-doel';
+      body = goalDrawerBody(Object.assign({ id: sel.id }, gg), ro);
     } else {
       var s = S.settings;
       title = 'PI-instellingen';
@@ -1673,6 +1832,9 @@
         (S.ogsmMissing ? '<div class="sec"><h3>OGSM</h3><p class="note">OGSM is nog niet geactiveerd. Voer supabase/schema.sql uit in Supabase.</p></div>' :
         '<div class="sec" id="ogSection"><h3>OGSM</h3><p class="note">Vul de ambitie, de doelen en de teams in. Outcomes koppel je daarna aan een doel en een team. De KPI\'s per doel (measures) houd je bij op het tabblad OGSM Measures.</p>' +
         '<label class="field">Ambitie (Objective)<input id="og-obj" data-ogobj="1" type="text" value="' + esc(objective()) + '" placeholder="De ambitie uit jullie OGSM"' + ro + '></label>' +
+        '<h3 style="margin-top:8px">EDSN-doelen</h3><p class="note">De doelen uit de OGSM van EDSN. Elk CIO Office-doel draagt bij aan een EDSN-doel; zo zie je de cascadering van EDSN tot outcome.</p>' +
+        '<div id="edsnList" class="sec"></div>' + (S.readOnly ? '' : '<button class="btn ghost" type="button" data-d="addgoal" data-kind="edsn" style="align-self:flex-start">+ EDSN-doel</button>') +
+        '<h3 style="margin-top:12px">CIO Office-doelen</h3>' +
         '<div id="ogList" class="sec"></div>' + (S.readOnly ? '' : '<button class="btn ghost" type="button" data-d="addgoal" style="align-self:flex-start">+ Doel</button>') +
         '<h3 style="margin-top:12px">Teams</h3><p class="note">De teams van het CIO Office. Ze vormen de tweede kolom op het bord, tussen het doel en de outcome.</p>' +
         '<div id="cioList" class="sec"></div>' + (S.readOnly ? '' : '<button class="btn ghost" type="button" data-d="addgoal" data-kind="cio" style="align-self:flex-start">+ Team</button>') + '</div>') +
@@ -1758,6 +1920,12 @@
   }
   function syncDrawer() {
     var sel = S.sel, r = $('drawerRoot'); if (!sel || !r.firstChild) return;
+    if (sel.kind === 'g') {
+      var gx = S.ogsm[sel.id]; if (!gx) { closeDrawer(); toast('Dit doel is verwijderd.'); return; }
+      r.querySelectorAll('[data-g]').forEach(function (inp) { if (inp === document.activeElement) return; var v = gx[inp.dataset.gf]; v = v == null ? '' : v; if (String(inp.value) !== String(v)) inp.value = v; });
+      var gs = $('gSummary'); if (gs) gs.innerHTML = goalSummary(Object.assign({ id: sel.id }, gx));
+      return;
+    }
     if (sel.kind === 'm') {
       var m = S.milestones[sel.id]; if (!m) { closeDrawer(); toast('Deze mijlpaal is verwijderd.'); return; }
       var uc = $('m-unc'); if (uc && uc !== document.activeElement) uc.checked = m.committed === false;
@@ -1905,10 +2073,11 @@
       }
       return;
     }
+    if (d === 'gotomeasures') { closeDrawer(); setView('measures'); return; }
     if (sel.kind === 's' && d === 'addgoal') {
-      var kind = b.dataset.kind === 'cio' ? 'cio' : 'goal', n0 = goalList(kind).length, gid = rid(kind === 'cio' ? 'c' : 'g');
-      insert('ogsm', gid, Object.assign({ kind: kind, code: (kind === 'cio' ? 'C' : 'G') + (n0 + 1), title: '', strategy: '', measure: '', color: kind === 'cio' ? ((n0 + 3) % 6) + 1 : (n0 % 6) + 1, order: n0 + 1 }, meta()));
-      renderOgList(true); var ti = $(kind === 'cio' ? 'cioList' : 'ogList').querySelector('[data-g="' + gid + '"][data-gf="title"]'); if (ti) ti.focus(); renderAll();
+      var kind = b.dataset.kind === 'cio' ? 'cio' : b.dataset.kind === 'edsn' ? 'edsn' : 'goal', n0 = goalList(kind).length, gid = rid(kind === 'cio' ? 'c' : kind === 'edsn' ? 'e' : 'g');
+      insert('ogsm', gid, Object.assign({ kind: kind, code: (kind === 'cio' ? 'C' : kind === 'edsn' ? 'E' : 'D') + (n0 + 1), title: '', strategy: '', measure: '', color: kind === 'cio' ? ((n0 + 3) % 6) + 1 : (n0 % 6) + 1, order: n0 + 1 }, meta()));
+      renderOgList(true); var ti = $(kind === 'cio' ? 'cioList' : kind === 'edsn' ? 'edsnList' : 'ogList').querySelector('[data-g="' + gid + '"][data-gf="title"]'); if (ti) ti.focus(); renderAll();
       return;
     }
     if (sel.kind === 's' && d === 'delgoal') {
@@ -1923,6 +2092,7 @@
         if (Array.isArray(o.ogsmExtra) && o.ogsmExtra.indexOf(did) >= 0) p2.ogsmExtra = o.ogsmExtra.filter(function (x) { return x !== did; });
         if (Object.keys(p2).length) queue('outcomes', o.id, p2, 0);
       });
+      goalList().forEach(function (x) { if (x.parentRef === did) queue('ogsm', x.id, { parentRef: '' }, 0); });
       delete pending['ogsm/' + did]; delete S.ogsm[did];
       track(S.sb.from('ogsm').delete().eq('id', did));
       renderOgList(true); renderAll(); toast('Doel verwijderd.');
@@ -1934,7 +2104,7 @@
   });
 
   /* ---------- weergaven (tabs) ---------- */
-  var VIEWS = { board: 'viewBoard', year: 'viewYear', measures: 'viewMeasures', report: 'viewReport' };
+  var VIEWS = { board: 'viewBoard', cascade: 'viewCascade', year: 'viewYear', measures: 'viewMeasures', report: 'viewReport' };
   function setView(v, fromHash) {
     if (!VIEWS[v]) v = 'board';
     S.view = v;
@@ -1951,6 +2121,7 @@
     if (S.view === 'year') renderYear();
     if (S.view === 'measures') renderMeasures();
     if (S.view === 'report') renderReport();
+    if (S.view === 'cascade') renderCascade();
   }
 
   /* ---------- laden + realtime ---------- */

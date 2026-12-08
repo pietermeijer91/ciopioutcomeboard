@@ -90,7 +90,7 @@ const shot = process.argv.includes('--shot');
     assert(await page.locator('.ogcell[data-og="g2"]').count() === 1, 'groep D2 niet verschenen');
     assert(await page.locator('.ogcell[data-og="_none"]').count() === 0, 'ongekoppelde groep had moeten verdwijnen');
     await page.click('#ogsmBanner [data-ogact="manage"]');
-    await page.click('[data-d="addgoal"]');
+    await page.click('[data-d="addgoal"]:not([data-kind])');
     await page.fill('#ogList .ogedit:last-child [data-gf="title"]', 'Nieuw doel');
     await page.waitForTimeout(600);
     await page.click('.dhead [data-d="close"]');
@@ -523,6 +523,55 @@ const shot = process.argv.includes('--shot');
     await page.click('.tab[data-view="board"]');
   });
 
+  await check('cascadering: EDSN-banden op het bord, doelvoortgang en doel aanpassen', async () => {
+    await page.click('.tab[data-view="board"]');
+    assert(await page.locator('#board .edsnband[data-edsn]').count() === 3, 'EDSN-banden ontbreken');
+    assert((await page.locator('.ogcell[data-og="g1"] .gprog').innerText()).includes('KPI'), 'doelvoortgang met KPI\'s en outcomes ontbreekt');
+    await page.click('.ogcell[data-og="g1"] [data-act="editgoal"]');
+    assert((await page.locator('#dTitle').innerText()) === 'CIO Office-doel', 'doelpaneel opent niet');
+    await page.fill('#g-title', 'Veilig datadelen');
+    await page.selectOption('.drawer [data-gf="parentRef"]', 'e3');
+    await page.waitForTimeout(600);
+    assert((await page.locator('#gSummary').innerText()).includes('Doelvoortgang'), 'samenvatting in doelpaneel ontbreekt');
+    await page.click('.dhead [data-d="close"]');
+    assert((await page.locator('.ogcell[data-og="g1"]').innerText()).includes('Veilig datadelen'), 'titel niet aangepast op het bord');
+    const band = await page.locator('#board .edsnband[data-edsn="e3"]').evaluate((b) => { const out = []; let n = b.nextElementSibling; while (n && !n.classList.contains('edsnband')) { const c = n.querySelector(':scope > [data-og]'); if (c) out.push(c.dataset.og); n = n.nextElementSibling; } return out; });
+    assert(band.includes('g1') && band.includes('g3'), 'doel staat niet onder het gekozen EDSN-doel: ' + band.join(','));
+    await page.click('.ogcell[data-og="g1"] [data-act="editgoal"]');
+    await page.selectOption('.drawer [data-gf="parentRef"]', 'e1');
+    await page.waitForTimeout(300);
+    await page.click('.dhead [data-d="close"]');
+  });
+
+  await check('cascadering: tab met boom van EDSN-doel tot outcome', async () => {
+    await page.click('.tab[data-view="cascade"]');
+    await page.waitForSelector('#cascade .ctree');
+    assert(await page.locator('#cascade .cnode.edsn').count() >= 3, 'EDSN-doelen ontbreken');
+    assert(await page.locator('#cascade .cnode.goal').count() >= 3, 'CIO Office-doelen ontbreken');
+    assert(await page.locator('#cascade .cnode.team').count() >= 9, 'teams ontbreken');
+    assert(await page.locator('#cascade .cnode.out').count() >= 14, 'outcomes ontbreken');
+    await page.click('#cascade .cnode.goal[data-id="g2"]');
+    assert((await page.locator('#dTitle').innerText()) === 'CIO Office-doel', 'klik op doel opent het paneel niet');
+    await page.click('.dhead [data-d="close"]');
+    await page.click('.tab[data-view="board"]');
+  });
+
+  await check('KPI gevuld uit key results', async () => {
+    await page.click('.tab[data-view="measures"]');
+    await page.waitForSelector('#measures .mtable');
+    const btn = page.locator('#measures [data-mact="link"][data-id="me5"]');
+    assert((await btn.innerText()).includes('✓'), 'gekoppelde KPI niet gemarkeerd');
+    const auto = page.locator('#measures input.auto[data-mid="me5"]');
+    assert(await auto.count() === 1, 'huidige maand niet automatisch');
+    assert((await auto.inputValue()) === '45', 'waarde niet uit key result (verwacht 45): ' + await auto.inputValue());
+    await page.click('#measures [data-mact="link"][data-id="me4"]');
+    await page.locator('#measures input[data-mlink="me4"][data-k="k15"]').check();
+    await page.waitForTimeout(300);
+    assert(await page.locator('#measures input.auto[data-mid="me4"]').count() === 1, 'koppelen maakt de maand niet automatisch');
+    await page.click('#measures [data-mact="link"][data-id="me4"]');
+    await page.click('.tab[data-view="board"]');
+  });
+
   await check('maandrapportage per doel', async () => {
     await page.click('.tab[data-view="report"]');
     await page.waitForSelector('#report .rsum');
@@ -597,6 +646,8 @@ const shot = process.argv.includes('--shot');
     await page.screenshot({ path: path.join(__dirname, 'screenshot-measures.png'), fullPage: true });
     await page.click('.tab[data-view="report"]'); await page.waitForTimeout(150);
     await page.screenshot({ path: path.join(__dirname, 'screenshot-rapportage.png'), fullPage: true });
+    await page.click('.tab[data-view="cascade"]'); await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(__dirname, 'screenshot-cascade.png'), fullPage: true });
     await page.emulateMedia({ media: 'print' }); await page.evaluate(() => document.body.classList.add('printing-report'));
     await page.pdf({ path: path.join(__dirname, 'rapportage.pdf'), format: 'A4', landscape: true, printBackground: true });
     await page.evaluate(() => document.body.classList.remove('printing-report')); await page.emulateMedia({ media: 'screen' });
