@@ -75,7 +75,7 @@
         { commitment: 'stretch', bv_planned: 5 }),
       out('o5', 'tita', 'g1', 'Cloudplatform klaar voor productie-workloads', 'Gijs', 5,
         [kr('k9', 'Workloads in productie op het platform', 'lagging', 0, 8, 2, '', 'late'), kr('k10', 'Platformcomponenten met geautomatiseerde uitrol', 'leading', 30, 100, 60, '%')],
-        { checkins: [ci('c4', 5, 3, 'Landing zone af, netwerk loopt achter', 'Gijs')], bv_planned: 10 }),
+        { checkins: [ci('c4b', 20, 2, 'Netwerkleverancier levert later', 'Gijs'), ci('c4', 5, 3, 'Landing zone af, netwerk loopt achter', 'Gijs')], bv_planned: 10 }),
       // D2 Datagedreven en AI-native werken
       out('o6', 'tdat', 'g2', 'Eén datacatalogus voor EDSN', 'Hanna', 6,
         [kr('k11', 'Datasets met eigenaar en beschrijving', 'lagging', 10, 80, 45, '%'), kr('k12', 'Wekelijkse gebruikers van de catalogus', 'leading', 0, 150, 70)],

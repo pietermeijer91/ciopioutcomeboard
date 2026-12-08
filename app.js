@@ -413,6 +413,171 @@
     return true;
   }
 
+
+  /* ---------- Maandrapportage (per CIO Office-doel, voor het MT) ---------- */
+  // Alles wordt afgeleid uit het bord: niets apart invullen. Per doel: KPI's met trend en per team strategie, outcomes,
+  // highs en lows van de maand, mijlpalen terug en vooruit, wat het team van het MT nodig heeft en op wie het wacht.
+  var MONTHS_LONG = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+  if (S.repMonth == null) { var rn = new Date(); S.repMonth = rn.getFullYear() * 12 + rn.getMonth() - 1; } // standaard de vorige maand
+  function repYM() { return { y: Math.floor(S.repMonth / 12), i: S.repMonth % 12 }; }
+  function mValKey(m, k) { var v = (m.values || {})[k]; return v === '' || v == null || !isFinite(Number(v)) ? null : Number(v); }
+  function ymKey(n) { return Math.floor(n / 12) + '-' + ('0' + (n % 12 + 1)).slice(-2); }
+  // Status van een KPI op het eind van maand n (zelfde drempels als measureStats)
+  function measureAt(m, n) {
+    var v = mValKey(m, ymKey(n)), prev = mValKey(m, ymKey(n - 1)), s = num(m.start), t = num(m.target), i = n % 12;
+    if (v == null) return { value: null, prev: prev, health: 'planned' };
+    var pct = t === s ? (v >= t ? 100 : 0) : Math.round((v - s) / (t - s) * 100), exp = Math.round((i + 1) / 12 * 100), h;
+    if (pct >= 100) h = 'done'; else if (pct >= exp - 10) h = 'ok'; else if (pct >= exp - 25) h = 'watch'; else h = 'behind';
+    return { value: v, prev: prev, health: h };
+  }
+  function inMonth(d, a, b) { return d >= a && d < b; }
+  function goalStrategies(teamId) {
+    var seen = {}, out = [];
+    allOutcomes().forEach(function (o) {
+      if (o.cioRef !== teamId || o.parked) return;
+      [o.ogsmRef].concat(o.ogsmExtra || []).forEach(function (gid) { var g = S.ogsm[gid]; if (g && g.kind === 'goal' && !seen[gid]) { seen[gid] = 1; out.push(g); } });
+    });
+    return out.sort(function (a, b) { return num(a.order) - num(b.order); });
+  }
+  function renderReport() {
+    var el = $('report'); if (!el) return;
+    if (!S.ready) { el.innerHTML = '<div class="empty">Laden…</div>'; return; }
+    var ym = repYM(), a = new Date(ym.y, ym.i, 1), b = new Date(ym.y, ym.i + 1, 1), c = new Date(ym.y, ym.i + 2, 1);
+    var T = timeInfo(), now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var mlabel = MONTHS_LONG[ym.i] + ' ' + ym.y, nlabel = MONTHS_LONG[(ym.i + 1) % 12];
+    var all = allOutcomes().filter(function (o) { return !o.parked; }), ms = msList(), byId = {};
+    ms.forEach(function (m) { byId[m.id] = m; });
+    // Outcomes waarvan de PI de maand raakt
+    var rel = all.map(function (o) { return { o: o, pi: outcomePi(o) }; }).filter(function (x) { return x.pi && x.pi.end >= a && x.pi.start < b; });
+    var piOf = {}; all.forEach(function (o) { var p = outcomePi(o); if (p) piOf[o.id] = p; });
+    function mDate(m) { var p = piOf[m.row]; return p ? msDate(m, p) : null; }
+    function team(id) { return S.ogsm[id] && S.ogsm[id].kind === 'cio' ? S.ogsm[id] : null; }
+    function tcode(id) { var t = team(id); return t ? (t.code || t.title) : 'zonder team'; }
+    function li(cls, html) { return '<li class="' + cls + '">' + html + '</li>'; }
+
+    // Highs en lows van de maand voor een set outcomes
+    function highsLows(outs) {
+      var ids = {}; outs.forEach(function (x) { ids[x.o.id] = x; });
+      var hi = [], lo = [];
+      ms.forEach(function (m) {
+        if (!ids[m.row]) return; var d = mDate(m); if (!d || !inMonth(d, a, b)) return;
+        var o = ids[m.row].o, lbl = '<b>' + esc(m.title || 'Mijlpaal') + '</b> <span class="meta">' + esc(fmtDay(d)) + ' · ' + esc(o.title || '') + '</span>';
+        if (m.status === 'done') hi.push(li('hi', 'Mijlpaal behaald: ' + lbl));
+        else if (m.status === 'missed') lo.push(li('lo', 'Mijlpaal gemist: ' + lbl));
+        else if (m.status === 'risk') lo.push(li('lo', 'Mijlpaal met risico: ' + lbl));
+        else if (d < today && m.committed !== false) lo.push(li('lo', 'Mijlpaal over datum: ' + lbl));
+      });
+      outs.forEach(function (x) {
+        (x.o.checkins || []).forEach(function (ci) {
+          var d = new Date(ci.date); if (!inMonth(d, a, b)) return;
+          var txt = esc(x.o.title || '') + ': vertrouwen ' + esc(ci.confidence) + '/5' + (ci.note ? ' · ' + esc(ci.note) : '');
+          if (num(ci.confidence) >= 4) hi.push(li('hi', 'Check-in ' + txt)); else if (num(ci.confidence) <= 2) lo.push(li('lo', 'Check-in ' + txt));
+        });
+        if (x.pi.k === 0) {
+          var st = outcomeStats(x.o, T, ms);
+          if (st.health === 'done') hi.push(li('hi', 'Outcome behaald: <b>' + esc(x.o.title || '') + '</b>'));
+          if (st.health === 'watch') lo.push(li('lo', 'Outcome vraagt aandacht: <b>' + esc(x.o.title || '') + '</b> <span class="meta">' + st.pct + '%, verwacht ' + st.expected + '%</span>'));
+          if (st.health === 'behind') lo.push(li('lo', 'Outcome loopt achter: <b>' + esc(x.o.title || '') + '</b> <span class="meta">' + st.pct + '%, verwacht ' + st.expected + '%</span>'));
+        }
+      });
+      return { hi: hi, lo: lo };
+    }
+    function nextMonth(outs) {
+      var ids = {}; outs.forEach(function (x) { ids[x.o.id] = x; });
+      return ms.filter(function (m) { var d = ids[m.row] && mDate(m); return d && inMonth(d, b, c) && m.status !== 'done'; })
+        .sort(function (p, q) { return mDate(p) - mDate(q); })
+        .map(function (m) { var t = TYPES[m.type] || TYPES.learn; return li('nx', '<span class="rdia" style="--mc:var(' + t.v + ')" aria-hidden="true"></span><b>' + esc(m.title || 'Mijlpaal') + '</b> <span class="meta">' + esc(fmtDay(mDate(m))) + (m.committed === false ? ' · uncommitted' : '') + '</span>'); });
+    }
+    function askMt(outs) {
+      var ids = {}; outs.forEach(function (x) { ids[x.o.id] = 1; });
+      return decList().filter(function (d) { return ids[d.outcome] && (d.kind === 'needed' || d.kind === 'risk'); })
+        .map(function (d) { return li(d.kind === 'needed' ? 'ask' : 'risk', (d.kind === 'needed' ? 'Besluit nodig: ' : 'Risico: ') + '<b>' + esc(d.title || '') + '</b>' + (d.owner ? ' <span class="meta">' + esc(d.owner) + (d.due ? ' · uiterlijk ' + esc(fmtDay(new Date(d.due))) : '') + '</span>' : '')); });
+    }
+    function waits(outs) {
+      var ids = {}; outs.forEach(function (x) { ids[x.o.id] = 1; });
+      var res = [];
+      ms.forEach(function (m) {
+        if (!ids[m.row] || m.status === 'done') return;
+        (Array.isArray(m.dependsOn) ? m.dependsOn : []).forEach(function (did) {
+          var p = byId[did]; if (!p || p.status === 'done') return;
+          var mine = S.outcomes[m.row], theirs = S.outcomes[p.row]; if (!mine || !theirs || mine.cioRef === theirs.cioRef) return;
+          res.push(li('wait', '<b>' + esc(m.title || '') + '</b> wacht op <b>' + esc(tcode(theirs.cioRef)) + '</b>: ' + esc(p.title || '') + (p.status === 'risk' ? ' <span class="pill h-watch">risico</span>' : '')));
+        });
+      });
+      return res;
+    }
+    function decList() { return Object.keys(S.decisions || {}).map(function (id) { return Object.assign({ id: id }, S.decisions[id]); }); }
+    function list(items, empty) { return items.length ? '<ul class="rlist">' + items.join('') + '</ul>' : '<p class="rnone">' + empty + '</p>'; }
+
+    // Samenvatting
+    var cur = rel.filter(function (x) { return x.pi.k === 0; }), cnt = { ok: 0, watch: 0, behind: 0, done: 0, planned: 0 };
+    cur.forEach(function (x) { cnt[outcomeStats(x.o, T, ms).health]++; });
+    var msIn = ms.filter(function (m) { var d = mDate(m); return d && inMonth(d, a, b) && S.outcomes[m.row] && !S.outcomes[m.row].parked; });
+    var msDone = msIn.filter(function (m) { return m.status === 'done'; }).length, msMissed = msIn.filter(function (m) { return m.status === 'missed' || m.status === 'risk' || (m.status !== 'done' && mDate(m) < today && m.committed !== false); }).length;
+    var kp = { ok: 0, watch: 0, behind: 0, done: 0, planned: 0 }, kn = 0;
+    measureList(null, ym.y).forEach(function (m) { kn++; kp[measureAt(m, S.repMonth).health]++; });
+    var decs = decList(), needed = decs.filter(function (d) { return d.kind === 'needed'; }), risks = decs.filter(function (d) { return d.kind === 'risk'; });
+    var allWaits = waits(all.map(function (o) { return { o: o }; }));
+    function tile(n, l, cls) { return '<div class="rtile' + (cls ? ' ' + cls : '') + '"><b class="num">' + n + '</b><span>' + l + '</span></div>'; }
+
+    var h = '<div class="vhead rhead"><div><h2>Maandrapportage ' + esc(mlabel) + '</h2><p class="sub">Per CIO Office-doel: KPI\'s, en per team de strategie, outcomes, highs en lows, mijlpalen en wat het team van het MT nodig heeft. Alles komt uit het bord. Gemaakt op ' + esc(today.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' })) + '.</p></div>' +
+      '<div class="ractions"><div class="yearnav" role="group" aria-label="Maand kiezen"><button type="button" class="btn" data-rnav="-1" aria-label="Vorige maand">‹</button><b>' + esc(MONTHS_LONG[ym.i].slice(0, 3) + ' ' + ym.y) + '</b><button type="button" class="btn" data-rnav="1" aria-label="Volgende maand">›</button></div><button type="button" class="btn primary" data-rprint="1">Afdrukken of PDF</button></div></div>';
+    h += '<section class="rsum" aria-label="Samenvatting voor het MT"><h3>Samenvatting voor het MT</h3><div class="rtiles">' +
+      tile(cur.length, 'outcomes in de huidige PI') + tile(cnt.ok + cnt.done, 'op koers of behaald', 'ok') + tile(cnt.watch, 'aandacht', cnt.watch ? 'watch' : '') + tile(cnt.behind, 'achter', cnt.behind ? 'behind' : '') +
+      tile(msDone + ' / ' + msIn.length, 'mijlpalen behaald in ' + MONTHS_LONG[ym.i]) + tile(msMissed, 'mijlpalen gemist, risico of over datum', msMissed ? 'watch' : '') +
+      tile((kp.ok + kp.done) + ' / ' + kn, 'KPI\'s op koers') + tile(needed.length, 'besluiten nodig van het MT', needed.length ? 'watch' : '') + tile(risks.length + ' · ' + allWaits.length, 'risico\'s · wachten op ander team') + '</div></section>';
+
+    var goals = goalList(), teams = goalList('cio');
+    goals.concat([{ id: '_none', code: '–', title: 'Niet gekoppeld aan een doel' }]).forEach(function (g) {
+      var gOuts = rel.filter(function (x) { return g.id === '_none' ? !x.o.ogsmRef || !S.ogsm[x.o.ogsmRef] : x.o.ogsmRef === g.id || (x.o.ogsmExtra || []).indexOf(g.id) >= 0; });
+      var kpis = g.id === '_none' ? [] : measureList(g.id, ym.y);
+      if (g.id === '_none' && !gOuts.length) return;
+      h += '<section class="rgoal ogc-' + (g.id === '_none' ? 'none' : ogColor(g)) + '"><header class="mghead"><span class="ogcode">' + esc(g.code || 'Doel') + '</span><div><h3>' + esc(g.title || '') + '</h3>' + (g.strategy ? '<p class="meta">Strategie: ' + esc(g.strategy) + '</p>' : '') + '</div>' + (g.owner ? ownerChip(g) : '') + '</header>';
+      if (kpis.length) {
+        h += '<table class="rkpi"><thead><tr><th>KPI</th><th class="r">' + esc(MONTHS_LONG[ym.i]) + '</th><th class="r">t.o.v. vorige maand</th><th class="r">Doel ' + ym.y + '</th><th>Status</th></tr></thead><tbody>' + kpis.map(function (m) {
+          var st = measureAt(m, S.repMonth), d = st.value != null && st.prev != null ? st.value - st.prev : null, t = num(m.target), s = num(m.start);
+          var good = d == null || d === 0 ? '' : ((t >= s) === (d > 0) ? 'up' : 'down');
+          return '<tr><td>' + esc(m.title || 'KPI') + (m.owner ? ' <span class="meta">· ' + esc(m.owner) + '</span>' : '') + '</td><td class="r num">' + esc(fmtNum(st.value, m.unit)) + '</td><td class="r num ' + good + '">' + (d == null ? '–' : (d > 0 ? '▲ +' : d < 0 ? '▼ ' : '') + esc(fmtNum(d, m.unit))) + '</td><td class="r num">' + esc(fmtNum(m.target == null || m.target === '' ? null : t, m.unit)) + '</td><td><span class="pill h-' + st.health + '">' + (st.value == null ? 'Geen meting' : HEALTH[st.health]) + '</span></td></tr>';
+        }).join('') + '</tbody></table>';
+      } else if (g.id !== '_none') h += '<p class="rnone">Geen KPI\'s voor ' + ym.y + '. Voeg ze toe op het tabblad OGSM Measures.</p>';
+      var tids = teams.map(function (t) { return t.id; }).filter(function (tid) { return gOuts.some(function (x) { return x.o.cioRef === tid; }); });
+      if (gOuts.some(function (x) { return !team(x.o.cioRef); })) tids.push('');
+      if (!tids.length) h += '<p class="rnone">Geen teams met outcomes voor dit doel in ' + esc(mlabel) + '.</p>';
+      h += '<div class="rteams">' + tids.map(function (tid) {
+        var t = team(tid), outs = gOuts.filter(function (x) { return tid ? x.o.cioRef === tid : !team(x.o.cioRef); });
+        var strat = tid ? goalStrategies(tid) : [], hl = highsLows(outs), nx = nextMonth(outs), ask = askMt(outs), wt = waits(outs);
+        return '<article class="rteam ogc-' + (t ? ogColor(t) : 'none') + '"><header><span class="ogcode">' + esc(t ? t.code || '' : '–') + '</span><h4>' + esc(t ? t.title : 'Zonder team') + '</h4>' + (t && t.owner ? ownerChip(t) : '') + '</header>' +
+          (strat.length ? '<p class="rstrat"><i>Werkt aan strategie</i>' + strat.map(function (sg) { return '<span><b>' + esc(sg.code || '') + '</b> ' + esc(sg.strategy || sg.title || '') + '</span>'; }).join('') + '</p>' : '') +
+          '<ul class="routs">' + outs.map(function (x) {
+            var st = outcomeStats(x.o, T, ms), lbl = x.pi.k < 0 ? (st.pct >= 100 ? 'Behaald' : 'Afgesloten') : HEALTH[st.health], cls = x.pi.k < 0 ? (st.pct >= 100 ? 'done' : 'planned') : st.health;
+            return '<li><span class="pill h-' + cls + '">' + lbl + '</span><span>' + esc(x.o.title || '') + (x.pi.k !== 0 ? ' <span class="meta">PI ' + esc(x.pi.name) + '</span>' : '') + '</span><b class="num">' + st.pct + '%</b></li>';
+          }).join('') + '</ul>' +
+          '<div class="rcols"><div><h5 class="hi">Highs</h5>' + list(hl.hi, 'Geen highs in ' + MONTHS_LONG[ym.i] + '.') + '</div><div><h5 class="lo">Lows</h5>' + list(hl.lo, 'Geen lows in ' + MONTHS_LONG[ym.i] + '.') + '</div></div>' +
+          '<div class="rcols"><div><h5>Komende maand (' + esc(nlabel) + ')</h5>' + list(nx, 'Geen mijlpalen gepland.') + '</div><div><h5>Nodig van het MT</h5>' + list(ask.concat(wt), 'Niets.') + '</div></div></article>';
+      }).join('') + '</div></section>';
+    });
+    // Risico's en afhankelijkheden over alle teams
+    h += '<section class="rgoal rrisk"><header class="mghead"><div><h3>Risico\'s en afhankelijkheden tussen teams</h3></div></header><div class="rcols"><div><h5>Risico\'s (Review-bord)</h5>' +
+      list(risks.map(function (d) { var o = S.outcomes[d.outcome]; return li('risk', '<b>' + esc(d.title || '') + '</b>' + (o ? ' <span class="meta">' + esc(tcode(o.cioRef)) + ' · ' + esc(o.title || '') + '</span>' : '') + (d.notes ? '<br><span class="meta">' + esc(d.notes) + '</span>' : '')); }), 'Geen open risico\'s.') +
+      '</div><div><h5>Wie wacht op wie</h5>' + list(all.length ? (function () {
+        var res = [];
+        goalList('cio').forEach(function (t) {
+          var w = waits(all.filter(function (o) { return o.cioRef === t.id; }).map(function (o) { return { o: o }; }));
+          w.forEach(function (x) { res.push(x.replace('<li class="wait">', '<li class="wait"><b>' + esc(t.code || t.title) + '</b>: ')); });
+        });
+        return res;
+      })() : [], 'Geen teams die op elkaar wachten.') + '</div></div></section>';
+    el.innerHTML = h;
+  }
+  $('report').addEventListener('click', function (e) {
+    var n = e.target.closest('[data-rnav]'); if (n) { S.repMonth += num(n.dataset.rnav); renderReport(); return; }
+    if (e.target.closest('[data-rprint]')) {
+      document.body.classList.add('printing-report');
+      try { window.print(); } catch (er) { toast('Afdrukken lukt hier niet. Open het bord in een eigen venster.'); }
+      setTimeout(function () { document.body.classList.remove('printing-report'); }, 500);
+    }
+  });
+
   /* ---------- weergave ---------- */
   function renderAll() { renderHeader(); renderTeams(); renderViews(); setLive(); syncDrawer(); renderReview(); renderQuality(); renderAbsPanel(); }
 
@@ -1769,7 +1934,7 @@
   });
 
   /* ---------- weergaven (tabs) ---------- */
-  var VIEWS = { board: 'viewBoard', year: 'viewYear', measures: 'viewMeasures' };
+  var VIEWS = { board: 'viewBoard', year: 'viewYear', measures: 'viewMeasures', report: 'viewReport' };
   function setView(v, fromHash) {
     if (!VIEWS[v]) v = 'board';
     S.view = v;
@@ -1785,6 +1950,7 @@
     renderBoard();
     if (S.view === 'year') renderYear();
     if (S.view === 'measures') renderMeasures();
+    if (S.view === 'report') renderReport();
   }
 
   /* ---------- laden + realtime ---------- */

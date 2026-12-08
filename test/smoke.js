@@ -523,6 +523,25 @@ const shot = process.argv.includes('--shot');
     await page.click('.tab[data-view="board"]');
   });
 
+  await check('maandrapportage per doel', async () => {
+    await page.click('.tab[data-view="report"]');
+    await page.waitForSelector('#report .rsum');
+    assert((await page.locator('#report h2').innerText()).startsWith('Maandrapportage'), 'titel ontbreekt');
+    assert(await page.locator('#report .rgoal').count() >= 4, 'doelen of risico-sectie ontbreken');
+    assert(await page.locator('#report .rkpi').count() >= 3, 'KPI-tabellen ontbreken');
+    assert(await page.locator('#report .rteam').count() >= 9, 'teams ontbreken: ' + await page.locator('#report .rteam').count());
+    assert((await page.locator('#report .rteam .rstrat').first().innerText()).includes('strategie'), 'strategie per team ontbreekt');
+    const txt = await page.locator('#report').innerText();
+    assert(txt.includes('Highs') && txt.includes('Lows') && txt.includes('Nodig van het MT') && txt.includes('Komende maand'), 'onderdelen per team ontbreken');
+    assert(await page.locator('#report .rlist li.hi').count() >= 1, 'geen highs gevonden');
+    assert(txt.includes('Wie wacht op wie'), 'afhankelijkheden ontbreken');
+    const m1 = await page.locator('#report h2').innerText();
+    await page.click('#report [data-rnav="-1"]');
+    assert((await page.locator('#report h2').innerText()) !== m1, 'maandkeuze werkt niet');
+    await page.click('#report [data-rnav="1"]');
+    await page.click('.tab[data-view="board"]');
+  });
+
   await check('volgende PI starten', async () => {
     await page.click('#btnSettings');
     await page.click('[data-d="asknextpi"]');
@@ -576,6 +595,11 @@ const shot = process.argv.includes('--shot');
     await page.screenshot({ path: path.join(__dirname, 'screenshot-jaar.png'), fullPage: true });
     await page.click('.tab[data-view="measures"]'); await page.waitForTimeout(150);
     await page.screenshot({ path: path.join(__dirname, 'screenshot-measures.png'), fullPage: true });
+    await page.click('.tab[data-view="report"]'); await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(__dirname, 'screenshot-rapportage.png'), fullPage: true });
+    await page.emulateMedia({ media: 'print' }); await page.evaluate(() => document.body.classList.add('printing-report'));
+    await page.pdf({ path: path.join(__dirname, 'rapportage.pdf'), format: 'A4', landscape: true, printBackground: true });
+    await page.evaluate(() => document.body.classList.remove('printing-report')); await page.emulateMedia({ media: 'screen' });
   }
   await browser.close();
 
